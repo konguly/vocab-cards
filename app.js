@@ -560,15 +560,13 @@ function updateQueueInfo() {
   el.innerHTML = `<span>待複習 <b>${due}</b></span><span>今日新字剩 <b>${newLeft}</b></span><span>本次已答 <b>${S.session.stats.r}</b></span>`;
 }
 async function pickNew() {
+  // 新字從目前單字庫中「還沒學過」的字隨機挑選
   const P = S.profile;
   const bank = await Banks.get(P.acc.bank);
   if (!bank) return null;
-  const words = bank.words;
-  for (let i = S.session.newPtr; i < words.length; i++) {
-    if (!P.prog[words[i].w]) { S.session.newPtr = i; return words[i]; }
-  }
-  S.session.newPtr = words.length;
-  return null;
+  const left = bank.words.filter(w => !P.prog[w.w]);
+  if (!left.length) return null;
+  return left[Math.floor(Math.random() * left.length)];
 }
 async function nextCard() {
   const P = S.profile, ss = S.session;
