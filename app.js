@@ -118,6 +118,14 @@ const Speech = {
     }
     return v.find(x => /zh[-_](TW|Hant)/i.test(x.lang)) || v.find(x => /zh[-_]HK/i.test(x.lang)) || v.find(x => /^zh/i.test(x.lang));
   },
+  // iOS only allows speech after a tap: call this inside a click handler
+  unlock() {
+    if (!('speechSynthesis' in window) || this.unlocked) return;
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+    this.unlocked = true;
+  },
   say(parts, cancel = true) {
     if (!('speechSynthesis' in window)) return;
     if (cancel) speechSynthesis.cancel();
@@ -485,7 +493,7 @@ async function viewHome() {
   $('#settings').onclick = () => editAccount(a);
   $('#toProg').onclick = () => { S.progFrom = 'home'; go('progress'); };
   $('#toBanks').onclick = () => go('banks');
-  const st = $('#start'); if (st) st.onclick = () => go('study');
+  const st = $('#start'); if (st) st.onclick = () => { Speech.unlock(); go('study'); };
   $$('[data-bank]').forEach(b => b.onclick = async () => {
     a.bank = b.dataset.bank;
     await Store.saveAccounts();
@@ -605,6 +613,7 @@ function renderFront() {
       </div>
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
+  setTimeout(() => { if (S.session?.cur?.entry === entry && S.session.side === 'A') Speech.say([[entry.w, 'en']]); }, 150);
   $('#btnV').onclick = () => answer(true);
   $('#btnX').onclick = () => answer(false);
 }
