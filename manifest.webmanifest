@@ -1,0 +1,16 @@
+{
+  "name": "單字記憶卡",
+  "short_name": "單字記憶卡",
+  "description": "間隔重複背單字：5 秒到數個月的複習排程，資料只存在自己的裝置。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f3ee",
+  "theme_color": "#2f6f5e",
+  "lang": "zh-Hant",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

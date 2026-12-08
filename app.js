@@ -1,0 +1,1009 @@
+/* 單字記憶卡 — spaced-repetition vocabulary PWA
+ * All data lives on this device (IndexedDB). No server.
+ */
+'use strict';
+
+/* ================= constants ================= */
+const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
+// 5 秒 → 25 秒 → 2 分 → 10 分 → 1 小時 → 5 小時 → 1 天 → 6 天 → ×2.5 (15 天, 38 天, 95 天…)
+const BASE_STEPS = [5 * SEC, 25 * SEC, 2 * MIN, 10 * MIN, HOUR, 5 * HOUR, DAY, 6 * DAY];
+function intervalFor(step) {
+  if (step < BASE_STEPS.length) return BASE_STEPS[step];
+  const days = 6 * Math.pow(2.5, step - BASE_STEPS.length + 1);
+  return Math.round(days) * DAY;
+}
+const MASTER_STEP = 8; // reached once a card has passed the 6-day interval
+const DAY_START_HOUR = 4; // a "day" runs 04:00 → 04:00
+const SLOTS = [
+  { k: 'm', name: '早上', from: 4, to: 11 },
+  { k: 'n', name: '中午', from: 11, to: 17 },
+  { k: 'e', name: '晚上', from: 17, to: 28 },
+];
+const COLORS = ['#2f6f5e', '#3f6fb5', '#b5523f', '#8a5fb0', '#c08a1e', '#2a8c9c', '#c0507a', '#5a6b3a'];
+const NAMES = new Set(['tom', 'mary', 'john', 'jack', 'ken', 'bill', 'jim', 'bob', 'mike', 'tony', 'lucy', 'jane', 'alice', 'kate', 'nancy', 'betty', 'ann', 'emi', 'meg', 'paul', 'fred', 'linda', 'judy', 'george', 'susan', 'dan', 'jeff', 'roger', 'nick', 'emily', 'sam', 'tim', 'david', 'peter']);
+
+/* ================= tiny IndexedDB key-value store ================= */
+const DB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('vocab-cards', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async get(k, dflt) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const q = db.transaction('kv').objectStore('kv').get(k);
+      q.onsuccess = () => res(q.result === undefined ? dflt : q.result);
+      q.onerror = () => rej(q.error);
+    });
+  },
+  async set(k, v) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('kv', 'readwrite');
+      t.objectStore('kv').put(v, k);
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    });
+  },
+  async del(k) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('kv', 'readwrite');
+      t.objectStore('kv').delete(k);
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    });
+  },
+};
+
+/* ================= helpers ================= */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const app = () => $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function dayKey(t = Date.now()) {
+  const d = new Date(t - DAY_START_HOUR * HOUR);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function dayEnd(t = Date.now()) {
+  const d = new Date(t - DAY_START_HOUR * HOUR);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime() + DAY + DAY_START_HOUR * HOUR;
+}
+function currentSlot(t = Date.now()) {
+  let h = new Date(t).getHours();
+  if (h < DAY_START_HOUR) h += 24;
+  return SLOTS.find(s => h >= s.from && h < s.to);
+}
+function fmtClock(sec) {
+  sec = Math.max(0, Math.round(sec));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+function fmtDur(ms) {
+  if (ms < MIN) return `${Math.round(ms / SEC)} 秒`;
+  if (ms < HOUR) return `${Math.round(ms / MIN)} 分鐘`;
+  if (ms < DAY) return `${Math.round(ms / HOUR)} 小時`;
+  return `${Math.round(ms / DAY)} 天`;
+}
+function toast(msg, ms = 2200) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add('hidden'), ms);
+}
+function initial(name) { return [...(name || '?').trim()][0] || '?'; }
+
+/* ================= speech ================= */
+const Speech = {
+  voices: [],
+  init() {
+    if (!('speechSynthesis' in window)) return;
+    const load = () => { this.voices = speechSynthesis.getVoices(); };
+    load();
+    speechSynthesis.onvoiceschanged = load;
+  },
+  pick(lang) {
+    const v = this.voices;
+    if (lang === 'en') {
+      return v.find(x => /en[-_]US/i.test(x.lang) && /Samantha|Google US|Aria|Jenny|Natural/i.test(x.name))
+        || v.find(x => /en[-_]US/i.test(x.lang)) || v.find(x => /^en/i.test(x.lang));
+    }
+    return v.find(x => /zh[-_](TW|Hant)/i.test(x.lang)) || v.find(x => /zh[-_]HK/i.test(x.lang)) || v.find(x => /^zh/i.test(x.lang));
+  },
+  say(parts, cancel = true) {
+    if (!('speechSynthesis' in window)) return;
+    if (cancel) speechSynthesis.cancel();
+    for (const [text, lang] of parts) {
+      if (!text) continue;
+      const u = new SpeechSynthesisUtterance(text);
+      const v = this.pick(lang);
+      u.lang = lang === 'en' ? 'en-US' : 'zh-TW';
+      if (v) u.voice = v;
+      u.rate = lang === 'en' ? 0.85 : 1;
+      speechSynthesis.speak(u);
+    }
+  },
+};
+function zhForSpeech(z) {
+  return String(z || '')
+    .replace(/\b[a-z]+\.\s*/g, '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .split(/[；;]/).slice(0, 2).join('，')
+    .replace(/、/g, '，');
+}
+
+/* ================= word banks ================= */
+const Banks = {
+  index: [], cache: {}, lexicon: null, customIndex: [],
+  async loadIndex() {
+    try { this.index = await (await fetch('data/banks.json')).json(); } catch (e) { this.index = []; }
+    this.customIndex = await DB.get('custombanks', []);
+  },
+  all() {
+    return [...this.index.map(b => ({ ...b, custom: false })), ...this.customIndex.map(b => ({ ...b, custom: true }))];
+  },
+  meta(id) { return this.all().find(b => b.id === id); },
+  async get(id) {
+    if (this.cache[id]) return this.cache[id];
+    const m = this.meta(id);
+    if (!m) return null;
+    let data;
+    if (m.custom) data = await DB.get('cb:' + id, { words: [] });
+    else data = await (await fetch(m.file)).json();
+    data.map = new Map(data.words.map(w => [w.w, w]));
+    this.cache[id] = data;
+    return data;
+  },
+  async entry(bankId, word) {
+    const b = await this.get(bankId);
+    if (b && b.map.has(word)) return b.map.get(word);
+    for (const m of this.all()) {
+      const bb = await this.get(m.id);
+      if (bb && bb.map.has(word)) return bb.map.get(word);
+    }
+    return null;
+  },
+  async loadLexicon() {
+    if (this.lexicon) return this.lexicon;
+    try { this.lexicon = await (await fetch('data/lexicon.json')).json(); } catch (e) { this.lexicon = { lex: {}, forms: {} }; }
+    return this.lexicon;
+  },
+};
+
+/* ---------- word lookup for example popups ---------- */
+const onlineCache = new Map();
+async function lookupWord(tokenRaw) {
+  const tok = tokenRaw.toLowerCase().replace(/’/g, "'").replace(/'s$/, '');
+  if (NAMES.has(tok) && /^[A-Z]/.test(tokenRaw)) return { w: tokenRaw, z: '（人名）', e: 'a person\'s name' };
+  const L = await Banks.loadLexicon();
+  const cands = [tok, L.forms[tok]];
+  const stems = [[/ies$/, 'y'], [/ied$/, 'y'], [/ing$/, ''], [/ing$/, 'e'], [/ed$/, ''], [/ed$/, 'e'], [/d$/, ''], [/es$/, ''], [/s$/, ''], [/ly$/, ''], [/er$/, ''], [/est$/, '']];
+  for (const [re, rep] of stems) if (re.test(tok)) cands.push(tok.replace(re, rep));
+  for (const c of cands) {
+    if (c && L.lex[c]) return { w: c, z: L.lex[c][0], e: L.lex[c][1] };
+  }
+  const on = await lookupOnline(tok);
+  if (on && (on.z || on.e)) return { w: tok, z: on.z, e: on.e };
+  return { w: tok, z: '（查無資料）', e: '' };
+}
+async function lookupOnline(word) {
+  if (onlineCache.has(word)) return onlineCache.get(word);
+  const out = { z: '', e: '', p: '', x: '' };
+  try {
+    const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
+    if (r.ok) {
+      const j = await r.json();
+      const m = j[0]?.meanings?.[0];
+      if (m) {
+        out.p = ({ noun: 'n.', verb: 'v.', adjective: 'adj.', adverb: 'adv.', preposition: 'prep.', conjunction: 'conj.', pronoun: 'pron.', interjection: 'int.' })[m.partOfSpeech] || '';
+        out.e = m.definitions?.[0]?.definition || '';
+      }
+      for (const mm of j[0]?.meanings || []) for (const d of mm.definitions || []) if (!out.x && d.example) out.x = d.example;
+    }
+  } catch (e) { /* offline */ }
+  try {
+    const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(word)}&langpair=en|zh-TW`);
+    if (r.ok) {
+      const j = await r.json();
+      const t = j?.responseData?.translatedText || '';
+      if (t && t.toLowerCase() !== word.toLowerCase() && !/MYMEMORY|QUERY LENGTH/i.test(t)) out.z = t;
+    }
+  } catch (e) { /* offline */ }
+  onlineCache.set(word, out);
+  return out;
+}
+
+/* ================= account data ================= */
+const Store = {
+  accounts: [],
+  async loadAccounts() { this.accounts = await DB.get('accounts', []); },
+  async saveAccounts() { await DB.set('accounts', this.accounts); },
+  acc(id) { return this.accounts.find(a => a.id === id); },
+};
+class Profile {
+  constructor(acc) { this.acc = acc; }
+  async load() {
+    const id = this.acc.id;
+    this.prog = await DB.get('prog:' + id, {});
+    this.log = await DB.get('log:' + id, {});
+    this.sess = await DB.get('sess:' + id, {});
+    return this;
+  }
+  saveProg() { return DB.set('prog:' + this.acc.id, this.prog); }
+  saveLog() { return DB.set('log:' + this.acc.id, this.log); }
+  saveSess() { return DB.set('sess:' + this.acc.id, this.sess); }
+  today() {
+    const k = dayKey();
+    if (!this.log[k]) this.log[k] = { r: 0, c: 0, nw: 0, sec: 0, extra: 0 };
+    return this.log[k];
+  }
+  slotKey(slot = currentSlot()) { return `${dayKey()}|${slot.k}`; }
+  slotUsed(slot = currentSlot()) { return this.sess[this.slotKey(slot)] || 0; }
+  limitSec() { return (this.acc.minutes || 20) * 60; }
+  dueList(now = Date.now()) {
+    return Object.entries(this.prog).filter(([, p]) => p.d <= now).sort((a, b) => a[1].d - b[1].d);
+  }
+  counts() {
+    const now = Date.now(), end = dayEnd();
+    let learned = 0, mastered = 0, dueNow = 0, dueToday = 0;
+    for (const p of Object.values(this.prog)) {
+      learned++;
+      if (p.s >= MASTER_STEP) mastered++;
+      if (p.d <= now) dueNow++;
+      if (p.d <= end) dueToday++;
+    }
+    return { learned, mastered, learning: learned - mastered, dueNow, dueToday };
+  }
+  newCap() { return (this.acc.newPerDay ?? 20) + (this.today().extra || 0); }
+  answer(entry, bankId, correct) {
+    const now = Date.now();
+    let p = this.prog[entry.w];
+    const isNew = !p;
+    if (!p) p = this.prog[entry.w] = { b: bankId, s: 0, d: now, n: 0, l: 0, t: now, f: now };
+    if (correct) {
+      p.d = now + intervalFor(p.s);
+      p.s += 1;
+    } else {
+      p.s = 0;
+      p.d = now + intervalFor(0);
+      p.s = 1;
+      p.l += 1;
+    }
+    p.n += 1; p.t = now;
+    const t = this.today();
+    t.r++; if (correct) t.c++; if (isNew) t.nw++;
+    this.saveProg(); this.saveLog();
+    return p;
+  }
+}
+
+/* ================= router / state ================= */
+const S = { profile: null, view: 'accounts', session: null };
+async function go(view, arg) {
+  stopTimer();
+  closePopup();
+  S.view = view;
+  window.scrollTo(0, 0);
+  if (view === 'accounts') return viewAccounts();
+  if (view === 'home') return viewHome();
+  if (view === 'progress') return viewProgress(arg);
+  if (view === 'study') return viewStudy();
+  if (view === 'banks') return viewBankManager();
+}
+
+/* ================= views: accounts ================= */
+async function viewAccounts() {
+  S.profile = null;
+  const accs = Store.accounts;
+  const list = await Promise.all(accs.map(async a => {
+    const p = await new Profile(a).load();
+    const c = p.counts();
+    return { a, c };
+  }));
+  app().innerHTML = `
+    <div class="topbar"><h1>📚 單字記憶卡</h1>
+      <button class="iconbtn" id="mBanks" title="單字庫管理" aria-label="單字庫管理">🗂️</button></div>
+    ${list.length ? '' : `<div class="empty card">還沒有帳號。<br>按下方「新增帳號」開始。</div>`}
+    ${list.map(({ a, c }) => `
+      <div class="account">
+        <button class="open" data-open="${a.id}">
+          <span class="avatar" style="background:${a.color}">${esc(initial(a.name))}</span>
+          <span class="grow"><div class="name">${esc(a.name)} ${a.pin ? '🔒' : ''}</div>
+          <div class="meta">已學 ${c.learned} 字 · 待複習 ${c.dueNow}</div></span>
+        </button>
+        <button class="progress-btn" data-prog="${a.id}">學習進度 ›</button>
+      </div>`).join('')}
+    <button class="btn block" id="addAcc" style="margin-top:6px">＋ 新增帳號</button>
+    <div class="foot">資料只存在這台裝置的瀏覽器裡。建議「加入主畫面」使用，並定期備份。<br>
+      <a href="#" id="about">關於與資料來源</a></div>`;
+  $('#addAcc').onclick = () => editAccount();
+  $('#mBanks').onclick = () => go('banks');
+  $('#about').onclick = e => { e.preventDefault(); showAbout(); };
+  $$('[data-open]').forEach(b => b.onclick = () => openAccount(b.dataset.open, 'home'));
+  $$('[data-prog]').forEach(b => b.onclick = () => openAccount(b.dataset.prog, 'progress'));
+}
+async function openAccount(id, view) {
+  const a = Store.acc(id);
+  if (!a) return;
+  if (a.pin) {
+    const ok = await askPin(a);
+    if (!ok) return;
+  }
+  S.profile = await new Profile(a).load();
+  S.progFrom = view === 'progress' ? 'accounts' : 'home';
+  go(view);
+}
+function askPin(a) {
+  return new Promise(res => {
+    openModal(`<h3>${esc(a.name)} 的密碼</h3>
+      <div class="pin">${[0, 1, 2, 3].map(i => `<input inputmode="numeric" maxlength="1" data-i="${i}" aria-label="第 ${i + 1} 碼">`).join('')}</div>
+      <button class="btn block secondary" id="pinCancel">取消</button>`);
+    const ins = $$('#modal .pin input');
+    ins[0].focus();
+    ins.forEach((inp, i) => {
+      inp.oninput = () => {
+        inp.value = inp.value.replace(/\D/g, '').slice(-1);
+        if (inp.value && i < 3) ins[i + 1].focus();
+        const code = ins.map(x => x.value).join('');
+        if (code.length === 4) {
+          if (code === a.pin) { closeModal(); res(true); }
+          else { ins.forEach(x => x.value = ''); ins[0].focus(); toast('密碼不正確'); }
+        }
+      };
+      inp.onkeydown = e => { if (e.key === 'Backspace' && !inp.value && i > 0) ins[i - 1].focus(); };
+    });
+    $('#pinCancel').onclick = () => { closeModal(); res(false); };
+  });
+}
+function editAccount(a) {
+  const isNew = !a;
+  a = a ? { ...a } : { id: uid(), name: '', color: COLORS[Store.accounts.length % COLORS.length], bank: 'a2b1', newPerDay: 20, minutes: 20, pin: '', created: Date.now() };
+  openModal(`<h3>${isNew ? '新增帳號' : '帳號設定'}</h3>
+    <label class="field"><span>名字</span><input id="fName" maxlength="20" value="${esc(a.name)}" placeholder="例如：小明"></label>
+    <div class="field"><span>顏色</span><div class="colors">${COLORS.map(c => `<button data-c="${c}" style="background:${c}" class="${c === a.color ? 'sel' : ''}" aria-label="顏色"></button>`).join('')}</div></div>
+    <label class="field"><span>每日新字上限</span><select id="fNew">${[5, 10, 15, 20, 30, 40, 50].map(n => `<option ${n == a.newPerDay ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="field"><span>每次學習時間（分鐘）</span><select id="fMin">${[10, 15, 20, 25, 30].map(n => `<option ${n == a.minutes ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="field"><span>4 位數密碼（可留空）</span><input id="fPin" inputmode="numeric" maxlength="4" value="${esc(a.pin || '')}" placeholder="不設密碼"></label>
+    <button class="btn block" id="fSave">儲存</button>
+    ${isNew ? '' : `<div class="row" style="margin-top:10px"><button class="btn secondary grow" id="fExport">備份此帳號</button><button class="btn danger grow" id="fDel">刪除帳號</button></div>`}
+    <button class="btn ghost block" id="fCancel" style="margin-top:6px">取消</button>`);
+  $$('#modal .colors button').forEach(b => b.onclick = () => { a.color = b.dataset.c; $$('#modal .colors button').forEach(x => x.classList.toggle('sel', x === b)); });
+  $('#fCancel').onclick = closeModal;
+  $('#fSave').onclick = async () => {
+    const name = $('#fName').value.trim();
+    const pin = $('#fPin').value.trim();
+    if (!name) return toast('請輸入名字');
+    if (pin && !/^\d{4}$/.test(pin)) return toast('密碼要是 4 位數字');
+    Object.assign(a, { name, pin, newPerDay: +$('#fNew').value, minutes: +$('#fMin').value });
+    const i = Store.accounts.findIndex(x => x.id === a.id);
+    if (i >= 0) Store.accounts[i] = a; else Store.accounts.push(a);
+    await Store.saveAccounts();
+    if (S.profile && S.profile.acc.id === a.id) S.profile.acc = a;
+    closeModal();
+    go(S.profile ? 'home' : 'accounts');
+  };
+  if (!isNew) {
+    $('#fDel').onclick = async () => {
+      if (!confirm(`確定刪除「${a.name}」？所有學習紀錄都會刪除，無法復原。`)) return;
+      Store.accounts = Store.accounts.filter(x => x.id !== a.id);
+      await Store.saveAccounts();
+      await DB.del('prog:' + a.id); await DB.del('log:' + a.id); await DB.del('sess:' + a.id);
+      closeModal(); go('accounts');
+    };
+    $('#fExport').onclick = () => exportAccount(a);
+  }
+}
+
+/* ================= backup ================= */
+async function exportAccount(a) {
+  const data = { app: 'vocab-cards', v: 1, account: a, prog: await DB.get('prog:' + a.id, {}), log: await DB.get('log:' + a.id, {}), sess: await DB.get('sess:' + a.id, {}), exported: new Date().toISOString() };
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = `單字記憶卡備份-${a.name}-${dayKey()}.json`;
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('已下載備份檔');
+}
+function importAccount() {
+  pickFile('.json,application/json', async file => {
+    try {
+      const d = JSON.parse(await file.text());
+      if (d.app !== 'vocab-cards' || !d.account) throw new Error('bad');
+      let a = d.account;
+      if (Store.acc(a.id) && !confirm(`這台裝置已有「${a.name}」，要用備份覆蓋嗎？`)) return;
+      Store.accounts = Store.accounts.filter(x => x.id !== a.id).concat([a]);
+      await Store.saveAccounts();
+      await DB.set('prog:' + a.id, d.prog || {}); await DB.set('log:' + a.id, d.log || {}); await DB.set('sess:' + a.id, d.sess || {});
+      toast(`已還原「${a.name}」`);
+      go('accounts');
+    } catch (e) { toast('檔案格式不正確'); }
+  });
+}
+function pickFile(accept, cb) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = accept;
+  inp.onchange = () => inp.files[0] && cb(inp.files[0]);
+  inp.click();
+}
+
+/* ================= views: home ================= */
+async function viewHome() {
+  const P = S.profile, a = P.acc;
+  const c = P.counts();
+  const slot = currentSlot();
+  const used = P.slotUsed(slot), lim = P.limitSec();
+  const left = Math.max(0, lim - used);
+  const t = P.today();
+  const banks = Banks.all();
+  if (!banks.find(b => b.id === a.bank)) a.bank = banks[0]?.id;
+  app().innerHTML = `
+    <div class="topbar">
+      <button class="iconbtn" id="back" aria-label="返回">‹</button>
+      <span class="avatar" style="background:${a.color};width:40px;height:40px;font-size:17px">${esc(initial(a.name))}</span>
+      <h2>${esc(a.name)}</h2>
+      <button class="iconbtn" id="settings" aria-label="設定">⚙️</button>
+    </div>
+    <div class="card">
+      <div class="slots">${SLOTS.map(s => {
+        const u = P.sess[`${dayKey()}|${s.k}`] || 0;
+        const done = u >= lim;
+        return `<div class="slot ${s === slot ? 'now' : ''} ${done ? 'done' : ''}"><b>${s.name}</b>${done ? '已完成' : u ? `剩 ${fmtClock(lim - u)}` : `${String(s.from % 24).padStart(2, '0')}–${String(s.to % 24).padStart(2, '0')} 點`}</div>`;
+      }).join('')}</div>
+      <div style="margin-top:14px">
+        ${left > 0
+          ? `<button class="btn block" id="start" style="min-height:58px;font-size:19px">${used ? '繼續' : '開始'}${slot.name}的學習（${fmtClock(left)}）</button>`
+          : `<button class="btn block" disabled style="min-height:58px">${slot.name}的 ${a.minutes || 20} 分鐘已用完</button>
+             <div class="small muted" style="text-align:center;margin-top:8px">下一個時段再來吧！</div>`}
+      </div>
+    </div>
+    <div class="card stats">
+      <div class="stat"><b>${c.dueNow}</b><span>待複習</span></div>
+      <div class="stat"><b>${Math.max(0, P.newCap() - t.nw)}</b><span>今日可學新字</span></div>
+      <div class="stat"><b>${c.mastered}</b><span>已熟記</span></div>
+    </div>
+    <div class="section-title">選擇要背的單字庫</div>
+    <div id="bankList">${banks.map(b => `
+      <button class="bank-opt ${b.id === a.bank ? 'sel' : ''}" data-bank="${b.id}">
+        <span class="radio"></span>
+        <span class="grow"><div class="t">${esc(b.name)} ${b.custom ? '<span class="small muted">（自訂）</span>' : ''}</div>
+        <div class="d">${esc(b.desc || '')} · ${b.count} 字</div></span>
+      </button>`).join('')}</div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn secondary grow" id="toProg">📈 學習進度</button>
+      <button class="btn secondary grow" id="toBanks">🗂️ 匯入單字</button>
+    </div>`;
+  $('#back').onclick = () => go('accounts');
+  $('#settings').onclick = () => editAccount(a);
+  $('#toProg').onclick = () => { S.progFrom = 'home'; go('progress'); };
+  $('#toBanks').onclick = () => go('banks');
+  const st = $('#start'); if (st) st.onclick = () => go('study');
+  $$('[data-bank]').forEach(b => b.onclick = async () => {
+    a.bank = b.dataset.bank;
+    await Store.saveAccounts();
+    $$('[data-bank]').forEach(x => x.classList.toggle('sel', x === b));
+  });
+}
+
+/* ================= views: study ================= */
+let timerId = null;
+function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } if (S.session) S.profile?.saveSess(); }
+
+async function viewStudy() {
+  const P = S.profile;
+  const slot = currentSlot();
+  const key = P.slotKey(slot);
+  if (P.slotUsed(slot) >= P.limitSec()) return go('home');
+  S.session = { slot, key, cur: null, side: 'A', last: null, timeUp: false, stats: { r: 0, c: 0, nw: 0 }, startUsed: P.slotUsed(slot), newPtr: 0 };
+  Banks.loadLexicon();
+  app().innerHTML = `
+    <div class="topbar" style="margin-bottom:8px">
+      <button class="iconbtn" id="quit" aria-label="結束">✕</button>
+      <div class="timer grow" style="margin:0">
+        <div class="timerbar"><i id="tbar" style="width:100%"></i></div>
+        <span class="time" id="ttime">--:--</span>
+      </div>
+    </div>
+    <div class="queueinfo" id="qinfo"></div>
+    <div class="study" id="stage"></div>`;
+  $('#quit').onclick = () => finishSession(true);
+  updateTimerUI();
+  timerId = setInterval(tick, 1000);
+  await nextCard();
+}
+function tick() {
+  const P = S.profile, ss = S.session;
+  if (!ss || document.visibilityState !== 'visible' || ss.paused) return;
+  // slot changed while studying (e.g. 10:59 → 11:00): keep counting on the slot the session started in
+  P.sess[ss.key] = (P.sess[ss.key] || 0) + 1;
+  P.today().sec = (P.today().sec || 0) + 1;
+  if (P.sess[ss.key] % 5 === 0) { P.saveSess(); P.saveLog(); }
+  if (P.sess[ss.key] >= P.limitSec() && !ss.timeUp) {
+    ss.timeUp = true;
+    P.saveSess(); P.saveLog();
+    toast('⏰ 時間到！答完這張就結束', 3000);
+    if (ss.side === 'W') finishSession();
+  }
+  updateTimerUI();
+  if (ss.side === 'W') updateWaiting();
+}
+function updateTimerUI() {
+  const P = S.profile, ss = S.session;
+  if (!ss) return;
+  const lim = P.limitSec(), used = P.sess[ss.key] || 0;
+  const left = Math.max(0, lim - used);
+  const bar = $('#tbar'), tt = $('#ttime');
+  if (bar) bar.style.width = (left / lim * 100) + '%';
+  if (tt) tt.textContent = fmtClock(left);
+}
+function updateQueueInfo() {
+  const P = S.profile, el = $('#qinfo');
+  if (!el) return;
+  const due = P.dueList().length;
+  const newLeft = Math.max(0, P.newCap() - P.today().nw);
+  el.innerHTML = `<span>待複習 <b>${due}</b></span><span>今日新字剩 <b>${newLeft}</b></span><span>本次已答 <b>${S.session.stats.r}</b></span>`;
+}
+async function pickNew() {
+  const P = S.profile;
+  const bank = await Banks.get(P.acc.bank);
+  if (!bank) return null;
+  const words = bank.words;
+  for (let i = S.session.newPtr; i < words.length; i++) {
+    if (!P.prog[words[i].w]) { S.session.newPtr = i; return words[i]; }
+  }
+  S.session.newPtr = words.length;
+  return null;
+}
+async function nextCard() {
+  const P = S.profile, ss = S.session;
+  closePopup();
+  if (ss.timeUp) return finishSession();
+  const now = Date.now();
+  let due = P.dueList(now);
+  // avoid showing the same card twice in a row when another one is waiting
+  if (due.length > 1 && ss.last && due[0][0] === ss.last) due = [due[1], due[0], ...due.slice(2)];
+  let entry = null, bankId = null, kind = '';
+  if (due.length) {
+    const [w, p] = due[0];
+    entry = await Banks.entry(p.b, w);
+    bankId = p.b; kind = 'review';
+    if (!entry) { delete P.prog[w]; P.saveProg(); return nextCard(); } // bank removed
+  } else if (P.today().nw < P.newCap()) {
+    entry = await pickNew();
+    bankId = P.acc.bank; kind = 'new';
+  }
+  if (!entry) return showWaiting();
+  ss.cur = { entry, bankId, kind };
+  ss.side = 'A';
+  updateQueueInfo();
+  renderFront();
+}
+function renderFront() {
+  const { entry, kind } = S.session.cur;
+  const p = S.profile.prog[entry.w];
+  const tag = kind === 'new' ? '<span class="tag new">新字</span>'
+    : `<span class="tag review">複習 · 第 ${(p?.s || 0) + 1} 關</span>`;
+  $('#stage').innerHTML = `
+    <div class="flash">
+      ${tag}
+      <div class="front">
+        <button class="word" id="sayWord">${esc(entry.w)}</button>
+        <div class="pos">${esc(entry.p)}</div>
+        <div class="hint">🔊 點單字聽發音</div>
+      </div>
+      <div class="answer">
+        <button class="x" id="btnX" aria-label="不會">✕<small>不會</small></button>
+        <button class="v" id="btnV" aria-label="會">✓<small>會</small></button>
+      </div>
+    </div>`;
+  $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
+  $('#btnV').onclick = () => answer(true);
+  $('#btnX').onclick = () => answer(false);
+}
+function answer(correct) {
+  const P = S.profile, ss = S.session;
+  if (!ss.cur || ss.side !== 'A') return;
+  const { entry, bankId, kind } = ss.cur;
+  P.answer(entry, bankId, correct);
+  ss.stats.r++; if (correct) ss.stats.c++; if (kind === 'new') ss.stats.nw++;
+  ss.last = entry.w;
+  if (correct) return nextCard();
+  ss.side = 'B';
+  renderBack();
+  Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
+}
+function tokenizeExample(x, headword) {
+  const hw = headword.toLowerCase();
+  const parts = hw.split(/\s+/);
+  const pre = hw.slice(0, Math.max(3, hw.length - 2));
+  const toks = [];
+  const re = /[A-Za-z]+(?:[’'][A-Za-z]+)?/g;
+  let m;
+  while ((m = re.exec(x))) toks.push({ t: m[0], i: m.index, hit: false });
+  if (parts.length > 1) {
+    for (let i = 0; i + parts.length <= toks.length; i++) {
+      if (parts.every((p, j) => toks[i + j].t.toLowerCase() === p)) parts.forEach((_, j) => toks[i + j].hit = true);
+    }
+  } else {
+    for (const k of toks) { const lm = k.t.toLowerCase(); k.hit = lm === hw || (lm.startsWith(pre) && lm.length <= hw.length + 4); }
+  }
+  let out = '', pos = 0;
+  for (const k of toks) {
+    out += esc(x.slice(pos, k.i)) + `<span class="tk${k.hit ? ' hit' : ''}" data-t="${esc(k.t)}">${esc(k.t)}</span>`;
+    pos = k.i + k.t.length;
+  }
+  return out + esc(x.slice(pos));
+}
+function renderBack() {
+  const { entry } = S.session.cur;
+  const zhParts = String(entry.z || '').split('；').map(s => {
+    const m = s.match(/^([a-z]+\.)\s*(.*)$/);
+    return m ? `<span class="muted" style="font-size:15px">${m[1]}</span> ${esc(m[2])}` : esc(s);
+  }).join('<br>');
+  $('#stage').innerHTML = `
+    <div class="flash">
+      <span class="tag" style="background:#fbe9e8;color:var(--bad)">再記一次</span>
+      <div class="back" style="margin-top:10px">
+        <div class="head"><button class="w" id="sayWord">${esc(entry.w)} <span style="font-size:22px">🔊</span></button>
+          <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
+        <div class="blk"><div class="lab">中文解釋</div><div class="zh">${zhParts || '—'}</div></div>
+        <div class="blk"><div class="lab">ENGLISH</div><div class="en">${esc(entry.e || '—')}</div></div>
+        <div class="blk"><div class="lab">例句 · 點單字查意思</div>
+          <div class="example" id="ex">${entry.x ? tokenizeExample(entry.x, entry.w) : '—'}</div>
+          ${entry.xz ? `<button class="linkbtn" id="showTr">顯示例句翻譯</button><div class="extr hidden" id="tr">${esc(entry.xz)}</div>` : ''}
+        </div>
+        <button class="btn block nextbtn" id="next" style="min-height:56px;font-size:18px">下一張 ›</button>
+      </div>
+    </div>`;
+  $('#sayWord').onclick = () => Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
+  $('#next').onclick = () => nextCard();
+  const tr = $('#showTr');
+  if (tr) tr.onclick = e => { e.stopPropagation(); $('#tr').classList.toggle('hidden'); tr.textContent = $('#tr').classList.contains('hidden') ? '顯示例句翻譯' : '隱藏例句翻譯'; };
+  $$('#ex .tk').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+}
+
+/* ---------- popup ---------- */
+let popupEl = null, popupFor = null;
+async function showPopup(tokEl) {
+  closePopup();
+  popupFor = tokEl;
+  tokEl.classList.add('on');
+  const word = tokEl.dataset.t;
+  Speech.say([[word, 'en']]);
+  popupEl = document.createElement('div');
+  popupEl.className = 'popup';
+  popupEl.innerHTML = `<div class="pw">${esc(word)}</div><div class="pz">查詢中…</div>`;
+  document.body.appendChild(popupEl);
+  placePopup();
+  const info = await lookupWord(word);
+  if (popupFor !== tokEl || !popupEl) return;
+  const lemma = info.w && info.w.toLowerCase() !== word.toLowerCase() ? `<small>← ${esc(info.w)}</small>` : '';
+  popupEl.innerHTML = `<div class="pw">${esc(word)}${lemma}</div><div class="pz">${esc(info.z || '')}</div>${info.e ? `<div class="pe">${esc(info.e)}</div>` : ''}`;
+  placePopup();
+}
+function placePopup() {
+  if (!popupEl || !popupFor) return;
+  const r = popupFor.getBoundingClientRect();
+  const pw = popupEl.offsetWidth, ph = popupEl.offsetHeight;
+  let left = r.left + r.width / 2 - pw / 2;
+  left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
+  let top = r.top - ph - 12;
+  popupEl.classList.toggle('below', top < 8);
+  if (top < 8) top = r.bottom + 12;
+  popupEl.style.left = left + 'px';
+  popupEl.style.top = top + 'px';
+  popupEl.style.setProperty('--ax', (r.left + r.width / 2 - left) + 'px');
+}
+function closePopup() {
+  if (popupEl) popupEl.remove();
+  popupEl = null;
+  if (popupFor) popupFor.classList.remove('on');
+  popupFor = null;
+}
+document.addEventListener('click', e => { if (popupEl && !popupEl.contains(e.target)) closePopup(); });
+document.addEventListener('touchmove', () => closePopup(), { passive: true });
+window.addEventListener('scroll', () => closePopup(), { passive: true });
+window.addEventListener('resize', () => closePopup());
+
+/* ---------- waiting / finish ---------- */
+function soonestLearning() {
+  const P = S.profile;
+  let best = null;
+  for (const [w, p] of Object.entries(P.prog)) if (!best || p.d < best[1].d) best = [w, p];
+  return best;
+}
+async function showWaiting() {
+  const ss = S.session;
+  ss.side = 'W';
+  ss.cur = null;
+  updateQueueInfo();
+  const bankLeft = await pickNew();
+  const nx = soonestLearning();
+  const P = S.profile;
+  const capHit = P.today().nw >= P.newCap();
+  $('#stage').innerHTML = `
+    <div class="flash"><div class="waiting">
+      <div style="font-size:42px">☕</div>
+      <div id="wMsg"></div>
+      <div class="big" id="wCount"></div>
+      ${capHit && bankLeft ? `<button class="btn secondary" id="more">再加學 5 個新字</button>` : ''}
+      ${!bankLeft ? `<div class="small muted">這個單字庫的新字都學過了，可以在首頁換一個單字庫。</div>` : ''}
+      <button class="btn ghost" id="endNow">結束這次學習</button>
+    </div></div>`;
+  ss.waitNext = nx;
+  updateWaiting();
+  const more = $('#more');
+  if (more) more.onclick = async () => { P.today().extra = (P.today().extra || 0) + 5; await P.saveLog(); nextCard(); };
+  $('#endNow').onclick = () => finishSession(true);
+}
+function updateWaiting() {
+  const ss = S.session, nx = ss.waitNext;
+  const msg = $('#wMsg'), cnt = $('#wCount');
+  if (!msg) return;
+  if (!nx) { msg.textContent = '目前沒有要複習的字。'; cnt.textContent = ''; return; }
+  const ms = nx[1].d - Date.now();
+  if (ms <= 0) return nextCard();
+  const leftSec = S.profile.limitSec() - (S.profile.sess[ss.key] || 0);
+  if (ms / 1000 > leftSec) {
+    msg.innerHTML = `今日新字已達上限，<br>下一張複習卡要 ${fmtDur(ms)} 後才到期。`;
+    cnt.textContent = '';
+  } else {
+    msg.innerHTML = `下一張複習卡「${esc(nx[0])}」<br>倒數`;
+    cnt.textContent = fmtClock(ms / 1000);
+  }
+}
+function finishSession(manual) {
+  const P = S.profile, ss = S.session;
+  stopTimer();
+  closePopup();
+  if (!ss) return go('home');
+  P.saveSess(); P.saveLog();
+  const st = ss.stats;
+  const rate = st.r ? Math.round(st.c / st.r * 100) : 0;
+  const mins = Math.round(((P.sess[ss.key] || 0) - ss.startUsed) / 60);
+  S.session = null;
+  app().innerHTML = `
+    <div class="topbar"><h2>${manual ? '本次學習結束' : '⏰ 時間到！'}</h2></div>
+    <div class="card" style="text-align:center">
+      <div style="font-size:54px">${rate >= 80 ? '🌟' : rate >= 50 ? '👍' : '💪'}</div>
+      <div class="stats" style="margin-top:10px">
+        <div class="stat"><b>${st.r}</b><span>答題數</span></div>
+        <div class="stat"><b>${rate}%</b><span>答對率</span></div>
+        <div class="stat"><b>${st.nw}</b><span>新字</span></div>
+      </div>
+      <div class="muted small" style="margin-top:12px">本次學習約 ${mins} 分鐘</div>
+    </div>
+    <button class="btn block" id="home">回到首頁</button>
+    <button class="btn secondary block" id="prog" style="margin-top:10px">看學習進度</button>`;
+  $('#home').onclick = () => go('home');
+  $('#prog').onclick = () => { S.progFrom = 'home'; go('progress'); };
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' && S.profile) { S.profile.saveSess(); S.profile.saveLog(); }
+});
+
+/* ================= views: progress ================= */
+async function viewProgress() {
+  const P = S.profile, a = P.acc;
+  const c = P.counts();
+  const days = [];
+  for (let i = 13; i >= 0; i--) {
+    const k = dayKey(Date.now() - i * DAY);
+    days.push({ k, d: P.log[k] || { r: 0, c: 0, nw: 0, sec: 0 } });
+  }
+  const maxR = Math.max(5, ...days.map(x => x.d.r));
+  // streak
+  let streak = 0;
+  for (let i = 0; i < 400; i++) {
+    const k = dayKey(Date.now() - i * DAY);
+    if (P.log[k] && P.log[k].r > 0) streak++;
+    else if (i > 0) break;
+  }
+  // forecast next 7 days
+  const fc = [];
+  const base = dayEnd() - DAY;
+  for (let i = 0; i < 7; i++) fc.push(0);
+  for (const p of Object.values(P.prog)) {
+    const idx = Math.max(0, Math.floor((p.d - base) / DAY));
+    if (idx < 7) fc[idx]++;
+  }
+  const maxF = Math.max(5, ...fc);
+  const totalR = Object.values(P.log).reduce((s, d) => s + d.r, 0);
+  const totalC = Object.values(P.log).reduce((s, d) => s + d.c, 0);
+  const totalSec = Object.values(P.log).reduce((s, d) => s + (d.sec || 0), 0);
+  const lim = P.limitSec();
+  app().innerHTML = `
+    <div class="topbar">
+      <button class="iconbtn" id="back" aria-label="返回">‹</button>
+      <span class="avatar" style="background:${a.color};width:40px;height:40px;font-size:17px">${esc(initial(a.name))}</span>
+      <h2>${esc(a.name)} 的學習進度</h2>
+    </div>
+    <div class="card stats">
+      <div class="stat"><b>${c.learned}</b><span>學過的字</span></div>
+      <div class="stat"><b>${c.mastered}</b><span>已熟記（≥6 天）</span></div>
+      <div class="stat"><b>${streak}</b><span>連續天數</span></div>
+    </div>
+    <div class="card">
+      <div class="kv"><span>今天到期要複習</span><b>${c.dueToday}</b></div>
+      <div class="kv"><span>學習中（未滿 6 天）</span><b>${c.learning}</b></div>
+      <div class="kv"><span>累計答題 / 答對率</span><b>${totalR} / ${totalR ? Math.round(totalC / totalR * 100) : 0}%</b></div>
+      <div class="kv"><span>累計學習時間</span><b>${Math.round(totalSec / 60)} 分鐘</b></div>
+      <div class="kv"><span>今天的時段</span><b>${SLOTS.map(s => `${s.name}${(P.sess[`${dayKey()}|${s.k}`] || 0) >= lim ? '✓' : '·'}`).join(' ')}</b></div>
+    </div>
+    <div class="section-title">最近 14 天答題數</div>
+    <div class="card"><div class="chart">${days.map(x => `<div class="col"><em>${x.d.r || ''}</em><i style="height:${x.d.r / maxR * 85}%"></i><span>${+x.k.slice(8)}</span></div>`).join('')}</div></div>
+    <div class="section-title">未來 7 天要複習的字</div>
+    <div class="card"><div class="chart">${fc.map((n, i) => `<div class="col"><em>${n || ''}</em><i style="height:${n / maxF * 85}%;background:var(--warn)"></i><span>${i === 0 ? '今' : '+' + i}</span></div>`).join('')}</div></div>
+    <div class="section-title">各單字庫進度</div>
+    <div class="card" id="bankProg"><div class="muted small">計算中…</div></div>
+    <div class="section-title">各關卡的字數</div>
+    <div class="card" id="stepProg"></div>
+    <button class="btn secondary block" id="exp">備份這個帳號的學習紀錄</button>`;
+  $('#back').onclick = () => go(S.progFrom === 'accounts' ? 'accounts' : 'home');
+  $('#exp').onclick = () => exportAccount(a);
+  // steps histogram
+  const labels = ['5 秒', '25 秒', '2 分', '10 分', '1 小時', '5 小時', '1 天', '6 天'];
+  const hist = {};
+  for (const p of Object.values(P.prog)) { const k = Math.min(p.s, 11); hist[k] = (hist[k] || 0) + 1; }
+  const stepRows = [];
+  for (let s = 1; s <= 11; s++) {
+    if (!hist[s]) continue;
+    const lab = s - 1 < labels.length ? labels[s - 1] : `${Math.round(intervalFor(s - 1) / DAY)} 天${s === 11 ? '+' : ''}`;
+    stepRows.push(`<div class="kv"><span>第 ${s} 關（間隔 ${lab}）</span><b>${hist[s]}</b></div>`);
+  }
+  $('#stepProg').innerHTML = stepRows.join('') || '<div class="muted small">還沒有資料</div>';
+  // bank progress (load lazily)
+  const rows = [];
+  for (const b of Banks.all()) {
+    const data = await Banks.get(b.id);
+    if (!data) continue;
+    let learned = 0, mastered = 0;
+    for (const w of data.words) { const p = P.prog[w.w]; if (p) { learned++; if (p.s >= MASTER_STEP) mastered++; } }
+    rows.push(`<div style="margin-bottom:12px"><div class="row"><b class="grow" style="font-size:15px">${esc(b.name)}</b><span class="small muted">${learned} / ${data.words.length}</span></div>
+      <div class="bar"><i style="width:${data.words.length ? learned / data.words.length * 100 : 0}%"></i></div>
+      <div class="small muted">已熟記 ${mastered} 字</div></div>`);
+    const el = $('#bankProg'); if (!el) return; el.innerHTML = rows.join('');
+  }
+}
+
+/* ================= views: bank manager / CSV import ================= */
+async function viewBankManager() {
+  const custom = Banks.customIndex;
+  app().innerHTML = `
+    <div class="topbar"><button class="iconbtn" id="back" aria-label="返回">‹</button><h2>單字庫管理</h2></div>
+    <div class="section-title">內建單字庫（依常用度排序）</div>
+    ${Banks.index.map(b => `<div class="card" style="padding:12px 14px"><b>${esc(b.name)}</b><div class="small muted">${esc(b.desc)} · ${b.count} 字</div></div>`).join('')}
+    <div class="section-title">自訂單字庫（這台裝置所有帳號共用）</div>
+    ${custom.length ? custom.map(b => `<div class="card row" style="padding:12px 14px"><div class="grow"><b>${esc(b.name)}</b><div class="small muted">${b.count} 字 · ${new Date(b.created).toLocaleDateString()}</div></div><button class="btn danger" data-del="${b.id}" style="min-height:40px">刪除</button></div>`).join('') : '<div class="card muted small">還沒有自訂單字庫。</div>'}
+    <div class="card">
+      <b>匯入 CSV 單字表</b>
+      <p class="small muted" style="margin:6px 0 10px">每行一個字。欄位順序：<code>word, pos, 中文, English, 例句</code>。只填第一欄單字也可以，缺少的中文解釋、英文解釋和例句會自動補上（先查內建字庫；查不到時連網查詢）。</p>
+      <label class="field"><span>單字庫名稱</span><input id="cbName" placeholder="例如：第 3 課單字"></label>
+      <div class="row"><button class="btn grow" id="csv">選擇 CSV 檔</button><button class="btn secondary" id="tpl">下載範本</button></div>
+      <div class="log hidden" id="impLog" style="margin-top:12px"></div>
+    </div>
+    <div class="section-title">備份與還原</div>
+    <div class="card"><p class="small muted" style="margin:0 0 10px">在帳號設定裡可以下載每個帳號的備份檔；換手機或清除瀏覽器資料前請先備份。</p>
+      <button class="btn secondary block" id="imp">從備份檔還原帳號</button></div>`;
+  $('#back').onclick = () => go(S.profile ? 'home' : 'accounts');
+  $('#imp').onclick = importAccount;
+  $('#tpl').onclick = () => {
+    const csv = '﻿word,pos,中文,English,例句\nabandon,v.,放棄、拋棄,to leave someone or something forever,He never abandoned his dream.\ncurious,adj.,,,\nvolcano,,,,\n';
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const l = document.createElement('a'); l.href = url; l.download = '單字表範本.csv'; document.body.appendChild(l); l.click(); l.remove();
+  };
+  $('#csv').onclick = () => pickFile('.csv,text/csv,text/plain', importCsv);
+  $$('[data-del]').forEach(b => b.onclick = async () => {
+    const m = Banks.meta(b.dataset.del);
+    if (!confirm(`刪除「${m.name}」？已學的進度會保留在帳號裡，但這些字不會再出現。`)) return;
+    Banks.customIndex = Banks.customIndex.filter(x => x.id !== m.id);
+    await DB.set('custombanks', Banks.customIndex);
+    await DB.del('cb:' + m.id);
+    delete Banks.cache[m.id];
+    go('banks');
+  });
+}
+function parseCsv(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  text = text.replace(/^﻿/, '');
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',' || ch === '\t') { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows.map(r => r.map(c => c.trim())).filter(r => r[0]);
+}
+async function importCsv(file) {
+  const name = ($('#cbName').value || file.name.replace(/\.[^.]+$/, '')).trim();
+  const log = $('#impLog');
+  log.classList.remove('hidden');
+  const say = m => { log.innerHTML += esc(m) + '<br>'; log.scrollTop = 1e9; };
+  let rows = parseCsv(await file.text());
+  if (rows.length && /^(word|單字|英文)$/i.test(rows[0][0])) rows = rows.slice(1);
+  if (!rows.length) return say('檔案裡沒有單字。');
+  say(`讀到 ${rows.length} 個字，正在補齊資料…`);
+  // built-in lookup table
+  const built = new Map();
+  for (const b of Banks.index) { const d = await Banks.get(b.id); for (const w of d.words) if (!built.has(w.w.toLowerCase())) built.set(w.w.toLowerCase(), w); }
+  const words = [], seen = new Set();
+  let online = 0, missing = 0;
+  for (const r of rows) {
+    const w = r[0];
+    if (seen.has(w.toLowerCase())) continue;
+    seen.add(w.toLowerCase());
+    const e = { w, p: r[1] || '', ph: '', z: r[2] || '', e: r[3] || '', x: r[4] || '', xz: '' };
+    const b = built.get(w.toLowerCase());
+    if (b) {
+      e.p ||= b.p; e.ph = b.ph; e.z ||= b.z; e.e ||= b.e;
+      if (!e.x) { e.x = b.x; e.xz = b.xz; }
+    }
+    if (!e.z || !e.e || !e.x) {
+      const L = await Banks.loadLexicon();
+      const lx = L.lex[w.toLowerCase()];
+      if (lx) { e.z ||= lx[0]; e.e ||= lx[1]; }
+    }
+    if (!e.z || !e.e || !e.x) {
+      const on = await lookupOnline(w);
+      online++;
+      e.z ||= on.z; e.e ||= on.e; e.p ||= on.p;
+      if (!e.x && on.x) e.x = on.x[0].toUpperCase() + on.x.slice(1);
+    }
+    if (!e.z || !e.e || !e.x) { missing++; say(`⚠️ ${w}：${[!e.z && '中文', !e.e && '英文解釋', !e.x && '例句'].filter(Boolean).join('、')}查不到`); }
+    words.push(e);
+  }
+  const id = 'c' + uid();
+  await DB.set('cb:' + id, { id, name, words });
+  Banks.customIndex.push({ id, name, desc: '自訂匯入', count: words.length, created: Date.now() });
+  await DB.set('custombanks', Banks.customIndex);
+  say(`✅ 完成！「${name}」共 ${words.length} 字（連網查詢 ${online} 字，${missing} 字資料不完整，可修改 CSV 後重新匯入）。`);
+  toast('匯入完成，可在帳號首頁選擇這個單字庫');
+  setTimeout(() => S.view === 'banks' && viewBankManager().then(() => {
+    const l2 = $('#impLog'); l2.classList.remove('hidden'); l2.innerHTML = log.innerHTML;
+  }), 1200);
+}
+
+/* ================= about ================= */
+function showAbout() {
+  openModal(`<h3>關於單字記憶卡</h3>
+    <div class="small" style="line-height:1.7">
+    <p><b>複習間隔</b>：5 秒 → 25 秒 → 2 分 → 10 分 → 1 小時 → 5 小時 → 1 天 → 6 天 → 15 天 → 38 天 → 95 天…（之後每次 ×2.5）。按 ✕ 就從頭開始。</p>
+    <p><b>每天三個時段</b>（早上 4–11 點、中午 11–17 點、晚上 17–凌晨 4 點），每個時段可學一次，預設 20 分鐘。</p>
+    <p><b>資料存放</b>：帳號與學習紀錄只存在這台裝置的瀏覽器（IndexedDB），不會上傳。清除瀏覽器資料會一併刪除，請定期備份。</p>
+    <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>
+    </div>
+    <button class="btn block" id="ok">好</button>`);
+  $('#ok').onclick = closeModal;
+}
+
+/* ================= modal ================= */
+function openModal(html) {
+  const m = $('#modal');
+  m.innerHTML = `<div class="sheet">${html}</div>`;
+  m.classList.remove('hidden');
+  m.onclick = e => { if (e.target === m) closeModal(); };
+}
+function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.innerHTML = ''; }
+
+/* ================= boot ================= */
+(async function boot() {
+  Speech.init();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  await Store.loadAccounts();
+  await Banks.loadIndex();
+  go('accounts');
+})();
