@@ -886,7 +886,7 @@ async function viewBankManager() {
   const custom = Banks.customIndex;
   app().innerHTML = `
     <div class="topbar"><button class="iconbtn" id="back" aria-label="返回">‹</button><h2>單字庫管理</h2></div>
-    <div class="section-title">內建單字庫（依常用度排序）</div>
+    <div class="section-title">內建單字庫（新字隨機出題）</div>
     ${Banks.index.map(b => `<div class="card" style="padding:12px 14px"><b>${esc(b.name)}</b><div class="small muted">${esc(b.desc)} · ${b.count} 字</div></div>`).join('')}
     <div class="section-title">自訂單字庫（這台裝置所有帳號共用）</div>
     ${custom.length ? custom.map(b => `<div class="card row" style="padding:12px 14px"><div class="grow"><b>${esc(b.name)}</b><div class="small muted">${b.count} 字 · ${new Date(b.created).toLocaleDateString()}</div></div><button class="btn danger" data-del="${b.id}" style="min-height:40px">刪除</button></div>`).join('') : '<div class="card muted small">還沒有自訂單字庫。</div>'}
