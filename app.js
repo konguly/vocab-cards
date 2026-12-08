@@ -110,14 +110,26 @@ const Speech = {
     load();
     speechSynthesis.onvoiceschanged = load;
   },
+  pref() {
+    try { return JSON.parse(localStorage.getItem('voicePref') || '{}'); } catch (e) { return {}; }
+  },
+  setPref(p) { try { localStorage.setItem('voicePref', JSON.stringify({ ...this.pref(), ...p })); } catch (e) {} },
+  list(lang) {
+    const re = lang === 'en' ? /^en/i : /^(zh|cmn|yue)/i;
+    return this.voices.filter(v => re.test(v.lang));
+  },
   pick(lang) {
-    const v = this.voices;
+    const v = this.voices, want = this.pref()[lang];
+    if (want) { const hit = v.find(x => x.voiceURI === want); if (hit) return hit; }
     if (lang === 'en') {
       return v.find(x => /en[-_]US/i.test(x.lang) && /Samantha|Google US|Aria|Jenny|Natural/i.test(x.name))
         || v.find(x => /en[-_]US/i.test(x.lang)) || v.find(x => /^en/i.test(x.lang));
     }
-    return v.find(x => /zh[-_](TW|Hant)/i.test(x.lang)) || v.find(x => /zh[-_]HK/i.test(x.lang)) || v.find(x => /^zh/i.test(x.lang));
+    const tw = v.filter(x => /zh[-_](TW|Hant)/i.test(x.lang));
+    return tw.find(x => /premium|enhanced|增強|高品質|Natural|Online/i.test(x.name)) || tw[0]
+      || v.find(x => /zh[-_]HK/i.test(x.lang)) || v.find(x => /^zh/i.test(x.lang));
   },
+  rate(lang) { const r = this.pref()[lang + 'Rate']; return r ? +r : (lang === 'en' ? 0.85 : 1); },
   // iOS only allows speech after a tap: call this inside a click handler
   unlock() {
     if (!('speechSynthesis' in window) || this.unlocked) return;
@@ -135,7 +147,7 @@ const Speech = {
       const v = this.pick(lang);
       u.lang = lang === 'en' ? 'en-US' : 'zh-TW';
       if (v) u.voice = v;
-      u.rate = lang === 'en' ? 0.85 : 1;
+      u.rate = this.rate(lang);
       speechSynthesis.speak(u);
     }
   },
@@ -318,6 +330,7 @@ async function viewAccounts() {
   }));
   app().innerHTML = `
     <div class="topbar"><h1>📚 單字記憶卡</h1>
+      <button class="iconbtn" id="mVoice" title="語音設定" aria-label="語音設定">🔊</button>
       <button class="iconbtn" id="mBanks" title="單字庫管理" aria-label="單字庫管理">🗂️</button></div>
     ${list.length ? '' : `<div class="empty card">還沒有帳號。<br>按下方「新增帳號」開始。</div>`}
     ${list.map(({ a, c }) => `
@@ -334,6 +347,7 @@ async function viewAccounts() {
       <a href="#" id="about">關於與資料來源</a></div>`;
   $('#addAcc').onclick = () => editAccount();
   $('#mBanks').onclick = () => go('banks');
+  $('#mVoice').onclick = () => voiceSettings();
   $('#about').onclick = e => { e.preventDefault(); showAbout(); };
   $$('[data-open]').forEach(b => b.onclick = () => openAccount(b.dataset.open, 'home'));
   $$('[data-prog]').forEach(b => b.onclick = () => openAccount(b.dataset.prog, 'progress'));
@@ -994,6 +1008,39 @@ function showAbout() {
     </div>
     <button class="btn block" id="ok">好</button>`);
   $('#ok').onclick = closeModal;
+}
+
+/* ================= voice settings ================= */
+function voiceSettings() {
+  Speech.voices = 'speechSynthesis' in window ? speechSynthesis.getVoices() : [];
+  const cur = { zh: Speech.pick('zh'), en: Speech.pick('en') };
+  const opts = lang => {
+    const l = Speech.list(lang);
+    if (!l.length) return '<option value="">（這台裝置沒有可用的語音）</option>';
+    return l.map(v => `<option value="${esc(v.voiceURI)}" ${cur[lang] && cur[lang].voiceURI === v.voiceURI ? 'selected' : ''}>${esc(v.name)}（${esc(v.lang)}）${v.localService ? '' : ' · 線上'}</option>`).join('');
+  };
+  const rates = (lang) => [0.6, 0.7, 0.8, 0.85, 0.9, 1, 1.1, 1.2].map(r => `<option ${Math.abs(r - Speech.rate(lang)) < .01 ? 'selected' : ''}>${r}</option>`).join('');
+  openModal(`<h3>🔊 語音設定（這台裝置）</h3>
+    <label class="field"><span>中文語音</span><select id="vZh">${opts('zh')}</select></label>
+    <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rZh">${rates('zh')}</select></label><button class="btn secondary" id="tZh">試聽</button></div>
+    <label class="field"><span>英文語音</span><select id="vEn">${opts('en')}</select></label>
+    <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rEn">${rates('en')}</select></label><button class="btn secondary" id="tEn">試聽</button></div>
+    <p class="small muted">iPhone／iPad 想要更自然的聲音：到「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文」下載「增強版」或「高品質」語音（例如中文（台灣）的「美佳」），下載後重新開啟這個 App，就會出現在清單裡。Siri 的聲音無法給網頁使用。</p>
+    <button class="btn block" id="vSave">儲存為預設</button>
+    <button class="btn ghost block" id="vCancel" style="margin-top:6px">取消</button>`);
+  const test = (lang) => {
+    const id = lang === 'zh' ? '#vZh' : '#vEn';
+    Speech.setPref({ [lang]: $(id).value, [lang + 'Rate']: $(lang === 'zh' ? '#rZh' : '#rEn').value });
+    Speech.say([[lang === 'zh' ? '放棄、拋棄。這是中文語音的試聽。' : 'abandon. He never abandoned his dream.', lang]]);
+  };
+  const before = Speech.pref();
+  $('#tZh').onclick = () => test('zh');
+  $('#tEn').onclick = () => test('en');
+  $('#vSave').onclick = () => {
+    Speech.setPref({ zh: $('#vZh').value, en: $('#vEn').value, zhRate: $('#rZh').value, enRate: $('#rEn').value });
+    closeModal(); toast('已儲存語音設定');
+  };
+  $('#vCancel').onclick = () => { try { localStorage.setItem('voicePref', JSON.stringify(before)); } catch (e) {} closeModal(); };
 }
 
 /* ================= modal ================= */
