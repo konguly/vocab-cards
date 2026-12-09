@@ -688,6 +688,12 @@ async function nextCard() {
     }
   }
 }
+// 新字和剛學的字（上次間隔不到 1 小時）在 A 面顯示例句幫助理解；記得比較久的字只顯示單字，真正測試是否記得
+function showSentenceFor(p) {
+  if (!p) return true;
+  const last = p.ivl || intervalFor(Math.max(0, (p.s || 1) - 1));
+  return last < HOUR;
+}
 function renderFront() {
   const { entry, kind } = S.session.cur;
   const p = S.profile.prog[entry.w];
@@ -697,7 +703,7 @@ function renderFront() {
     <div class="flash">
       ${tag}
       <div class="front">
-        ${entry.x
+        ${entry.x && showSentenceFor(p)
           ? `<div class="sent" id="sent">${tokenizeExample(entry.x, entry.w)}</div>
         <div class="pos">${esc(entry.p)}</div>
         <div class="hint">點<b style="color:var(--hl)">彩色單字</b>聽發音 · <button class="linkbtn" id="saySent">🔊 聽整句</button> · 點其他字看意思</div>`
