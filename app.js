@@ -769,6 +769,8 @@ function renderBack() {
           ${entry.sy?.length ? `<div class="sa"><span class="lab">同義字</span>${entry.sy.map(w => `<button class="chip syn" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
           ${entry.an?.length ? `<div class="sa"><span class="lab">反義字</span>${entry.an.map(w => `<button class="chip ant" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
         </div>` : ''}
+        ${entry.mo?.length ? `<div class="blk"><div class="lab">字首・字根・字尾</div><div class="morph">${entry.mo.map(([t, m, z], i) =>
+          `${i ? '<span class="plus">+</span>' : ''}<span class="mo ${t}"><b>${t === 's' ? '-' : ''}${esc(m)}${t === 'p' ? '-' : ''}</b><small>${t === 'p' ? '字首' : t === 's' ? '字尾' : '字根'}${z ? ' · ' + esc(z.split('；')[0]) : ''}</small></span>`).join('')}</div></div>` : ''}
         <div class="blk"><div class="lab">例句 · 點單字查意思</div>
           <div class="example" id="ex">${entry.x ? tokenizeExample(entry.x, entry.w) : '—'}</div>
           ${entry.xz ? `<button class="linkbtn" id="showTr">顯示例句翻譯</button><div class="extr hidden" id="tr">${esc(entry.xz)}</div>` : ''}
@@ -1108,7 +1110,7 @@ function showAbout() {
     <p><b>複習關卡</b>：5 秒 → 25 秒 → 2 分 → 10 分 → 1 小時 → 5 小時 → 1 天 → 6 天，之後每次乘上這個字自己的倍數（起始 2.5，例如 15 天、38 天、95 天）。</p>
     <p><b>四個按鈕</b>（按鈕下方會顯示下次多久後出現）：<br>✕ 不會：翻到背面，5 秒後重來；已熟記的字則 10 分鐘後重學，之後從 1 天接回去，倍數 −0.2。<br>△ 模糊：翻到背面，留在同一關；熟記後間隔 ×1.2，倍數 −0.15。<br>✓ 會：前進一關；新字從 2 分鐘開始。<br>★ 簡單：跳兩關，新字直接排到 6 天後；倍數 +0.15。<br>1 天以上的間隔會隨機加減 5%，避免同一天擠太多字。</p>
     <p><b>資料存放</b>：帳號與學習紀錄存在這台裝置的瀏覽器裡；登入雲端同步後，也會同步到雲端（Firebase），換裝置登入同一個帳號即可接著學。未登入時清除瀏覽器資料會一併刪除。</p>
-    <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）；圖示：系統 emoji，以及 ARASAAC 象形圖（作者 Sergio Palao，來源 ARASAAC https://arasaac.org，擁有者西班牙亞拉岡自治區政府，授權 CC BY-NC-SA 4.0）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>
+    <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）；字首字根字尾拆解：MorphoLEX-en（CC BY-NC-SA 4.0）；圖示：系統 emoji，以及 ARASAAC 象形圖（作者 Sergio Palao，來源 ARASAAC https://arasaac.org，擁有者西班牙亞拉岡自治區政府，授權 CC BY-NC-SA 4.0）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>
     </div>
     <button class="btn block" id="ok">好</button>`);
   $('#ok').onclick = closeModal;

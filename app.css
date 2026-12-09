@@ -172,3 +172,12 @@ button.word:active { background: var(--primary-soft); }
 .pic.photo { top: -30px; }
 .pic.photo img { width: 96px; height: 96px; border-radius: 16px; object-fit: cover; display: block; box-shadow: 0 2px 8px rgba(0,0,0,.15); background: #f1efe9; }
 .back:has(.pic) .head { padding-right: 104px; }
+
+.morph { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mo { display: inline-flex; flex-direction: column; align-items: center; padding: 4px 10px; border-radius: 12px; line-height: 1.25; }
+.mo b { font-size: 17px; }
+.mo small { font-size: 11px; opacity: .85; }
+.mo.p { background: #fff3d6; color: #8a5a00; }
+.mo.r { background: var(--primary-soft); color: var(--primary); }
+.mo.s { background: #e8eefa; color: #2f57a0; }
+.morph .plus { color: var(--muted); font-weight: 700; }
