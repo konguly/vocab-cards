@@ -4,7 +4,7 @@
   "description": "間隔重複背單字：5 秒到數個月的複習排程，資料只存在自己的裝置。",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#f5f3ee",
   "theme_color": "#2f6f5e",
   "lang": "zh-Hant",
