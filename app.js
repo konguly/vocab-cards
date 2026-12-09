@@ -416,6 +416,7 @@ class Profile {
 const S = { profile: null, view: 'accounts', session: null };
 async function go(view, arg) {
   stopTimer();
+  if (S.reloadPending && view !== 'study') { location.reload(); return; }
   closePopup();
   S.view = view;
   window.scrollTo(0, 0);
@@ -1183,7 +1184,17 @@ function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.inne
 (async function boot() {
   Speech.init();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // 有新版本時自動重新整理一次（學習中則等回到首頁再說）
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      if (!S.session) location.reload(); else S.reloadPending = true;
+    });
+    navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  }
   await Store.loadAccounts();
   await Banks.loadIndex();
   go('accounts');
