@@ -808,6 +808,10 @@ function renderBack() {
           <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
         <div class="blk"><div class="lab">中文解釋</div><div class="zh">${zhParts || '—'}</div></div>
         <div class="blk"><div class="lab">ENGLISH</div><div class="en">${esc(entry.e || '—')}</div></div>
+        ${(entry.sy?.length || entry.an?.length) ? `<div class="blk synant">
+          ${entry.sy?.length ? `<div class="sa"><span class="lab">同義字</span>${entry.sy.map(w => `<button class="chip syn" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+          ${entry.an?.length ? `<div class="sa"><span class="lab">反義字</span>${entry.an.map(w => `<button class="chip ant" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+        </div>` : ''}
         <div class="blk"><div class="lab">例句 · 點單字查意思</div>
           <div class="example" id="ex">${entry.x ? tokenizeExample(entry.x, entry.w) : '—'}</div>
           ${entry.xz ? `<button class="linkbtn" id="showTr">顯示例句翻譯</button><div class="extr hidden" id="tr">${esc(entry.xz)}</div>` : ''}
@@ -819,7 +823,7 @@ function renderBack() {
   $('#next').onclick = () => nextCard();
   const tr = $('#showTr');
   if (tr) tr.onclick = e => { e.stopPropagation(); $('#tr').classList.toggle('hidden'); tr.textContent = $('#tr').classList.contains('hidden') ? '顯示例句翻譯' : '隱藏例句翻譯'; };
-  $$('#ex .tk').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+  $$('#ex .tk, .synant .chip').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
 }
 
 /* ---------- popup ---------- */

@@ -291,6 +291,59 @@ def pick_example(word):
     return '', ''
 
 
+def syn_ant(word, poses):
+    key = word.replace(' ', '_')
+    lk = key.lower()
+    cands = []
+    for p in poses:
+        for wp in WNPOS.get(p, []):
+            for s in wn.synsets(key, wp):
+                lem = [l for l in s.lemmas() if l.name().lower() == lk]
+                if lem:
+                    cands.append((lem[0].count(), s, lem[0]))
+    cands.sort(key=lambda x: -x[0])
+    syn, ant = [], []
+    multi = ' ' in word or '-' in word
+    def ok(n, minz):
+        if n.lower() == word.lower() or any(ch.isupper() for ch in n):
+            return False
+        if not multi and (' ' in n or '-' in n):
+            return False
+        return zipf_frequency(n, 'en') >= minz
+    if cands:
+        top = cands[0][0]
+        use = [c for i, c in enumerate(cands[:2]) if i == 0 or c[0] >= max(5, top * 0.5)]
+        pool = []
+        for _, s, l in use:
+            pool += [(o.count(), o.name()) for o in s.lemmas() if o.count() >= 1]
+        pool.sort(key=lambda x: -x[0])
+        for _, n in pool:
+            n = n.replace('_', ' ')
+            if ok(n, 3.3) and n not in syn:
+                syn.append(n)
+    for _, s, l in cands[:4]:
+        for a in l.antonyms():
+            n = a.name().replace('_', ' ')
+            if ok(n, 2.8) and n not in ant:
+                ant.append(n)
+    if cands and not ant and cands[0][1].pos() in 'as':
+        for sim in cands[0][1].similar_tos():
+            for o in sim.lemmas():
+                for a in o.antonyms():
+                    n = a.name().replace('_', ' ')
+                    if ok(n, 3.3) and n not in ant:
+                        ant.append(n)
+    return syn[:4], ant[:3]
+
+
+SYNANT = {}
+for line in open('/home/claude/build/synant.tsv', encoding='utf-8'):
+    if line.startswith('#') or not line.strip():
+        continue
+    p = (line.rstrip('\n').split('\t') + ['', ''])[:3]
+    SYNANT[p[0]] = ([x.strip() for x in p[1].split(',') if x.strip()], [x.strip() for x in p[2].split(',') if x.strip()])
+
+
 def phon(lw):
     row = EC.get(lw)
     if not row or not row['phonetic']:
@@ -357,8 +410,14 @@ def entry(w, poses):
     z = o.get('z', z); e = o.get('e', e)
     if 'x' in o:
         x, xz = o['x'], o.get('xz', '')
-    return {'w': w, 'p': '/'.join(p + '.' for p in poses), 'ph': phon(lw), 'z': z, 'e': e, 'x': x, 'xz': xz,
+    sy, an = syn_ant(w, poses)
+    if w in SYNANT:
+        sy, an = SYNANT[w]
+    d = {'w': w, 'p': '/'.join(p + '.' for p in poses), 'ph': phon(lw), 'z': z, 'e': e, 'x': x, 'xz': xz,
             'f': round(zipf_frequency(w, 'en') - (2.5 if any(ch.isupper() for ch in w) else 0), 2)}
+    if sy: d['sy'] = sy
+    if an: d['an'] = an
+    return d
 
 
 ENTRY_CACHE = {}
@@ -402,6 +461,8 @@ for b in banks:
         for t in TOK.findall(it['x']):
             lexicon_tokens.add(t.lower())
         lexicon_tokens.add(it['w'].lower())
+        for n in it.get('sy', []) + it.get('an', []):
+            lexicon_tokens.add(n.lower())
     json.dump({'id': b['id'], 'name': b['name'], 'desc': b['desc'], 'words': items},
               open(f"{OUT}/bank-{b['id']}.json", 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     index.append({'id': b['id'], 'name': b['name'], 'desc': b['desc'], 'count': len(items), 'file': f"data/bank-{b['id']}.json"})

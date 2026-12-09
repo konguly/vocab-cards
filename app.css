@@ -158,3 +158,11 @@ button.word:active { background: var(--primary-soft); }
 .foot { margin-top: auto; padding-top: 18px; text-align: center; font-size: 12px; color: var(--muted); }
 .foot a { color: var(--muted); }
 .log { font-size: 13px; max-height: 180px; overflow: auto; background: #fff; border-radius: 12px; padding: 8px 12px; border: 1px solid var(--line); }
+
+.synant { display: flex; flex-direction: column; gap: 8px; }
+.synant .sa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.synant .lab { margin: 0 4px 0 0; min-width: 44px; }
+.chip { padding: 5px 12px; border-radius: 99px; font-size: 16px; font-weight: 600; }
+.chip.syn { background: var(--primary-soft); color: var(--primary); }
+.chip.ant { background: #fbe9e8; color: var(--bad); }
+.chip.on { outline: 2px solid #f2c94c; }

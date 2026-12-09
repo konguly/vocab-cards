@@ -1,0 +1,166 @@
+# word	synonyms (comma)	antonyms (comma)   — overrides WordNet when given
+happy	glad, cheerful, joyful	sad, unhappy
+sad	unhappy, upset, gloomy	happy, glad
+good	fine, nice, excellent	bad, poor
+bad	poor, awful, terrible	good, fine
+beautiful	pretty, lovely, attractive	ugly
+pretty	beautiful, lovely, attractive	ugly
+ugly	unattractive	beautiful, pretty
+angry	mad, upset, furious	calm, pleased
+old	elderly, aged, ancient	young, new
+young	youthful	old, elderly
+new	fresh, modern	old, used
+fast	quick, rapid, speedy	slow
+quick	fast, rapid, speedy	slow
+slow	unhurried	fast, quick
+strong	powerful, tough	weak
+weak	feeble, frail	strong
+rich	wealthy	poor
+poor	needy	rich, wealthy
+big	large, huge, great	small, little
+large	big, huge	small, little
+small	little, tiny	big, large
+little	small, tiny	big, large
+huge	enormous, giant, massive	tiny
+tiny	small, little	huge, enormous
+hot	warm, boiling	cold, cool
+cold	cool, chilly, freezing	hot, warm
+warm	hot	cool, cold
+easy	simple	difficult, hard
+difficult	hard, tough	easy, simple
+hard	difficult, tough	easy, soft
+simple	easy, plain	complicated, difficult
+smart	clever, intelligent, bright	stupid
+clever	smart, intelligent, bright	stupid
+stupid	foolish, silly	smart, clever
+kind	nice, friendly, gentle	unkind, cruel, mean
+friendly	kind, nice	unfriendly
+polite	courteous	rude, impolite
+rude	impolite	polite
+brave	courageous, bold	cowardly
+afraid	scared, frightened	brave, fearless
+scared	afraid, frightened	brave
+busy	occupied	free, idle
+tired	sleepy, exhausted	energetic
+clean	tidy, neat	dirty
+dirty	messy, filthy	clean
+full	filled	empty
+empty	blank	full
+quiet	silent, calm	noisy, loud
+loud	noisy	quiet, soft
+noisy	loud	quiet
+right	correct	wrong
+correct	right, accurate	wrong, incorrect
+wrong	incorrect, mistaken	right, correct
+true	correct, real	false
+false	untrue, wrong	true
+same	identical, alike	different
+different	unlike	same, similar
+similar	alike	different
+important	main, major	unimportant
+famous	well-known	unknown
+dangerous	risky, unsafe	safe
+safe	secure	dangerous
+early	soon	late
+late	delayed	early
+long	lengthy	short
+short	brief	long, tall
+tall	high	short
+high	tall	low
+low	short	high
+wide	broad	narrow
+narrow	thin	wide
+thick	fat	thin
+thin	slim, slender	thick, fat
+heavy	weighty	light
+light	bright	dark, heavy
+dark	dim	light, bright
+bright	shiny, clever	dark, dull
+cheap	inexpensive	expensive
+expensive	costly	cheap
+delicious	tasty	disgusting
+interesting	exciting	boring, dull
+boring	dull	interesting, exciting
+funny	amusing	serious
+serious	grave	funny
+sick	ill, unwell	healthy, well
+healthy	fit, well	sick, ill
+alive	living	dead
+open	unlocked	closed, shut
+begin	start	end, finish
+start	begin	finish, end, stop
+finish	end, complete	start, begin
+end	finish, stop	start, beginning
+stop	halt, quit	start, continue
+like	enjoy	dislike, hate
+love	adore	hate
+hate	dislike	love, like
+buy	purchase	sell
+sell		buy
+give	hand, offer	take, receive
+take	grab	give
+win	succeed	lose
+lose	misplace	win, find
+find	discover	lose
+remember	recall	forget
+forget		remember
+arrive	come, reach	leave, depart
+leave	depart, go	arrive, stay
+come	arrive	go, leave
+go	leave, move	come, stay
+push	press	pull
+pull	drag	push
+laugh	giggle	cry
+cry	weep	laugh
+ask	question	answer
+answer	reply, respond	ask, question
+build	make, construct	destroy
+destroy	ruin, wreck	build, create
+increase	grow, rise	decrease, reduce
+decrease	reduce, lower	increase
+reduce	lower, cut, decrease	increase
+agree	accept	disagree
+accept	agree	refuse, reject
+refuse	decline, reject	accept, agree
+allow	let, permit	forbid
+help	aid, assist	harm
+show	display	hide
+hide	conceal	show
+teach	instruct	learn
+learn	study	teach
+shout	yell, scream	whisper
+look	see, watch
+talk	speak
+say	tell, speak
+walk	stroll	run
+run	race, jog	walk
+big	large, huge	small
+always	forever	never
+often	frequently	seldom, rarely
+never		always
+quickly	fast, rapidly	slowly
+slowly		quickly, fast
+before	earlier	after
+after	later	before
+above	over	below, under
+below	under, beneath	above
+inside	within	outside
+outside		inside
+up		down
+down		up
+yes		no
+friend	pal, buddy	enemy
+enemy	foe	friend
+problem	trouble, issue	solution
+mistake	error
+idea	thought
+job	work
+house	home
+teacher	instructor	student
+student	pupil	teacher
+child	kid	adult
+adult	grown-up	child
+answer	reply, response	question
+question	query	answer
+beginning	start	end
+gift	present
