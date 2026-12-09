@@ -706,6 +706,7 @@ function renderFront() {
       </div>
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
+  fitWord($('#sayWord'), 22);
   if (Pics.has(entry.w)) Pics.get(entry.w);
   else if (Pics.pg(entry)) { const pre = new Image(); pre.src = pictoUrl(entry.pg); }
   setTimeout(() => Banks.prefetchLex([...(entry.x || '').match(/[A-Za-z]+(?:[’'][A-Za-z]+)?/g) || [], ...(entry.sy || []), ...(entry.an || [])]), 400);
@@ -779,6 +780,7 @@ function renderBack() {
       </div>
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
+  const bw = $('#sayWord'); bw.dataset.text = entry.w + ' 🔊'; fitBackWord(bw);
   $('#next').onclick = () => nextCard();
   if (Pics.has(entry.w)) Pics.get(entry.w).then(d => { const im = $('#picImg'); if (im && d) im.src = d; else if (im) im.parentElement.remove(); });
   if (IS_ADMIN && $('.back .pic')) {
@@ -804,6 +806,34 @@ function renderBack() {
   const tr = $('#showTr');
   if (tr) tr.onclick = e => { e.stopPropagation(); $('#tr').classList.toggle('hidden'); tr.textContent = $('#tr').classList.contains('hidden') ? '顯示例句翻譯' : '隱藏例句翻譯'; };
   $$('#ex .tk, .synant .chip').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+}
+
+/* ---------- 長單字自動縮小字級，不在字中間斷行 ---------- */
+function fitWord(el, minPx = 20) {
+  if (!el) return;
+  el.style.fontSize = '';
+  const box = el.parentElement;
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  // 量最長的一個字（片語可以在空白處換行，但單一個字不可以被拆開）
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:inherit;letter-spacing:inherit';
+  el.appendChild(probe);
+  const longest = (el.dataset.text || el.textContent).split(/\s+/).sort((a, b) => b.length - a.length)[0] || '';
+  probe.textContent = longest;
+  const avail = box.clientWidth - 32;
+  while (size > minPx && probe.offsetWidth > avail) { size -= 2; el.style.fontSize = size + 'px'; }
+  probe.remove();
+}
+
+function fitBackWord(el) {
+  // B 面：單字要放在圖片左邊的空間裡
+  el.style.fontSize = '';
+  const head = el.parentElement;
+  const avail = head.clientWidth - parseFloat(getComputedStyle(head).paddingRight || 0) - 8;
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  el.style.whiteSpace = 'nowrap';
+  while (size > 20 && el.offsetWidth > avail) { size -= 2; el.style.fontSize = size + 'px'; }
+  el.style.whiteSpace = '';
 }
 
 /* ---------- popup ---------- */
