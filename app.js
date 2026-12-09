@@ -694,8 +694,10 @@ function showSentenceFor(p) {
   const last = p.ivl || intervalFor(Math.max(0, (p.s || 1) - 1));
   return last < HOUR;
 }
-function renderFront() {
+function renderFront(again) {
+  // again = 從 B 面回到 A 面再看一次（已經作答過，不能再作答）
   const { entry, kind } = S.session.cur;
+  if (again) S.session.side = 'A2';
   const p = S.profile.prog[entry.w];
   const tag = kind === 'new' ? '<span class="tag new">新字</span>'
     : `<span class="tag review">複習 · 第 ${(p?.s || 0) + 1} 關</span>`;
@@ -711,9 +713,12 @@ function renderFront() {
         <div class="pos">${esc(entry.p)}</div>
         <div class="hint">🔊 點單字聽發音</div>`}
       </div>
-      <div class="answer">${GRADES.map(G => `
+      ${again ? `<div class="navrow">
+        <button class="btn secondary" id="toB">B 面 ›</button>
+        <button class="btn" id="next">下一張 ›</button>
+      </div>` : `<div class="answer">${GRADES.map(G => `
         <button class="${G.cls}" data-g="${G.g}" aria-label="${G.label}">${G.sym}<small>${G.label}</small><em>${fmtIvl(schedule(p, G.g).ivl)}</em></button>`).join('')}
-      </div>
+      </div>`}
     </div>`;
   if ($('#sayWord')) { $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]); fitWord($('#sayWord'), 22); }
   if ($('#sent')) {
@@ -727,6 +732,11 @@ function renderFront() {
   if (Pics.has(entry.w)) Pics.get(entry.w);
   else if (Pics.pg(entry)) { const pre = new Image(); pre.src = pictoUrl(entry.pg); }
   setTimeout(() => Banks.prefetchLex([...(entry.x || '').match(/[A-Za-z]+(?:[’'][A-Za-z]+)?/g) || [], ...(entry.sy || []), ...(entry.an || [])]), 400);
+  if (again) {
+    $('#toB').onclick = () => { S.session.side = 'B'; renderBack(); };
+    $('#next').onclick = () => nextCard();
+    return;
+  }
   setTimeout(() => { if (S.session?.cur?.entry === entry && S.session.side === 'A') Speech.say([[entry.w, 'en']]); }, 150);
   $$('.answer [data-g]').forEach(b => b.onclick = () => answer(+b.dataset.g));
 }
@@ -789,12 +799,16 @@ function renderBack() {
         </div>` : ''}
         ${entry.mo?.length ? `<div class="blk"><div class="lab">字首・字根・字尾</div><div class="morph">${entry.mo.map(([t, m, z], i) =>
           `${i ? '<span class="plus">+</span>' : ''}<span class="mo ${t}"><b>${t === 's' ? '-' : ''}${esc(m)}${t === 'p' ? '-' : ''}</b><small>${t === 'p' ? '字首' : t === 's' ? '字尾' : '字根'}${z ? ' · ' + esc(z.split('；')[0]) : ''}</small></span>`).join('')}</div></div>` : ''}
-        <button class="btn block nextbtn" id="next" style="min-height:56px;font-size:18px">下一張 ›</button>
+        <div class="navrow nextbtn">
+          <button class="btn secondary" id="toA">‹ A 面</button>
+          <button class="btn" id="next">下一張 ›</button>
+        </div>
       </div>
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
   const bw = $('#sayWord'); bw.dataset.text = entry.w + ' 🔊'; fitBackWord(bw);
   $('#next').onclick = () => nextCard();
+  $('#toA').onclick = () => { closePopup(); renderFront(true); };
   if (Pics.has(entry.w)) Pics.get(entry.w).then(d => { const im = $('#picImg'); if (im && d) im.src = d; else if (im) im.parentElement.remove(); });
   if (IS_ADMIN && $('.back .pic')) {
     const bad = document.createElement('button');

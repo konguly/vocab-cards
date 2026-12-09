@@ -188,3 +188,7 @@ button.word:active { background: var(--primary-soft); }
 .sent .tk.on { background: #fff1c7; }
 .sent .tk.hit { color: var(--hl); font-weight: 800; border-bottom: 3px solid var(--hl); }
 .front .hint .linkbtn { font-size: 13px; padding: 0; }
+
+.navrow { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; margin-top: 16px; }
+.navrow .btn { min-height: 56px; font-size: 18px; }
+.back .navrow { margin-top: auto; padding-top: 16px; }
