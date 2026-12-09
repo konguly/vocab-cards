@@ -1379,6 +1379,11 @@ function refreshCloudUI() {
   const el = $('#cloudBtn');
   if (el) el.textContent = cloudLabel();
 }
+function isIOSHomeApp() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  return ios && standalone;
+}
 function cloudDialog() {
   if (Cloud.user) {
     const u = Cloud.user;
@@ -1396,8 +1401,9 @@ function cloudDialog() {
   }
   openModal(`<h3>☁️ 登入以同步學習紀錄</h3>
     <p class="small muted" style="margin-top:-6px">登入後，這台裝置上的所有學習帳號會存到雲端；換手機或在電腦上用同一個帳號登入，就能接著學。小朋友不需要自己的帳號，家長登入一次即可。</p>
-    <button class="btn block" id="gIn" style="background:#fff;color:#1f2a28;border:1px solid var(--line)"><b style="color:#4285f4">G</b>&nbsp; 用 Google 帳號登入</button>
-    <div class="small muted" style="text-align:center;margin:14px 0 8px">或使用 Email</div>
+    ${isIOSHomeApp() ? `<div class="card small" style="background:#fff8e6;margin-bottom:12px">iPhone／iPad 從主畫面開啟時，Google 登入視窗無法把登入結果傳回 App，請改用下方的 <b>Email 登入</b>。第一次使用請按「註冊新帳號」，其他裝置也用同一組 Email 和密碼登入。</div>`
+      : `<button class="btn block" id="gIn" style="background:#fff;color:#1f2a28;border:1px solid var(--line)"><b style="color:#4285f4">G</b>&nbsp; 用 Google 帳號登入</button>
+    <div class="small muted" style="text-align:center;margin:14px 0 8px">或使用 Email</div>`}
     <label class="field"><span>Email</span><input id="eMail" type="email" autocomplete="email" placeholder="you@example.com"></label>
     <label class="field"><span>密碼（至少 6 個字元）</span><input id="ePw" type="password" autocomplete="current-password"></label>
     <div class="row"><button class="btn secondary grow" id="eIn">登入</button><button class="btn secondary grow" id="eNew">註冊新帳號</button></div>
@@ -1424,7 +1430,7 @@ function cloudDialog() {
     'auth/network-request-failed': '網路連線失敗。',
     'auth/operation-not-supported-in-this-environment': '這個環境不支援 Google 登入，請改用 Email 登入。',
   })[e.code] || ('登入失敗：' + (e.code || e.message));
-  $('#gIn').onclick = async () => { msg('連線中…'); try { await Cloud.signInGoogle(); await after(); } catch (e) { msg(errText(e)); } };
+  if ($('#gIn')) $('#gIn').onclick = async () => { msg('連線中…'); try { await Cloud.signInGoogle(); await after(); } catch (e) { msg(errText(e)); } };
   const em = async create => {
     const email = $('#eMail').value.trim(), pw = $('#ePw').value;
     if (!email || !pw) return msg('請輸入 Email 和密碼');
