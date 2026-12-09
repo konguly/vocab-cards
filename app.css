@@ -1,4 +1,5 @@
 :root {
+  --hl: #d9480f;
   --bg: #f5f3ee;
   --card: #ffffff;
   --ink: #1f2a28;
@@ -181,3 +182,9 @@ button.word:active { background: var(--primary-soft); }
 .mo.r { background: var(--primary-soft); color: var(--primary); }
 .mo.s { background: #e8eefa; color: #2f57a0; }
 .morph .plus { color: var(--muted); font-weight: 700; }
+
+.sent { font-size: clamp(22px, 6.4vw, 30px); line-height: 1.6; font-weight: 600; text-align: center; padding: 0 4px; }
+.sent .tk { padding: 1px 2px; border-radius: 6px; cursor: pointer; }
+.sent .tk.on { background: #fff1c7; }
+.sent .tk.hit { color: var(--hl); font-weight: 800; border-bottom: 3px solid var(--hl); }
+.front .hint .linkbtn { font-size: 13px; padding: 0; }

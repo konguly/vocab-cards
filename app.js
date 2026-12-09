@@ -697,16 +697,27 @@ function renderFront() {
     <div class="flash">
       ${tag}
       <div class="front">
-        <button class="word" id="sayWord">${esc(entry.w)}</button>
+        ${entry.x
+          ? `<div class="sent" id="sent">${tokenizeExample(entry.x, entry.w)}</div>
         <div class="pos">${esc(entry.p)}</div>
-        <div class="hint">🔊 點單字聽發音</div>
+        <div class="hint">點<b style="color:var(--hl)">彩色單字</b>聽發音 · <button class="linkbtn" id="saySent">🔊 聽整句</button> · 點其他字看意思</div>`
+          : `<button class="word" id="sayWord">${esc(entry.w)}</button>
+        <div class="pos">${esc(entry.p)}</div>
+        <div class="hint">🔊 點單字聽發音</div>`}
       </div>
       <div class="answer">${GRADES.map(G => `
         <button class="${G.cls}" data-g="${G.g}" aria-label="${G.label}">${G.sym}<small>${G.label}</small><em>${fmtIvl(schedule(p, G.g).ivl)}</em></button>`).join('')}
       </div>
     </div>`;
-  $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
-  fitWord($('#sayWord'), 22);
+  if ($('#sayWord')) { $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]); fitWord($('#sayWord'), 22); }
+  if ($('#sent')) {
+    $$('#sent .tk').forEach(t => t.onclick = e => {
+      e.stopPropagation();
+      if (t.classList.contains('hit')) { closePopup(); Speech.say([[entry.w, 'en']]); }
+      else showPopup(t);
+    });
+    $('#saySent').onclick = e => { e.stopPropagation(); Speech.say([[entry.x, 'en']]); };
+  }
   if (Pics.has(entry.w)) Pics.get(entry.w);
   else if (Pics.pg(entry)) { const pre = new Image(); pre.src = pictoUrl(entry.pg); }
   setTimeout(() => Banks.prefetchLex([...(entry.x || '').match(/[A-Za-z]+(?:[’'][A-Za-z]+)?/g) || [], ...(entry.sy || []), ...(entry.an || [])]), 400);
@@ -772,10 +783,6 @@ function renderBack() {
         </div>` : ''}
         ${entry.mo?.length ? `<div class="blk"><div class="lab">字首・字根・字尾</div><div class="morph">${entry.mo.map(([t, m, z], i) =>
           `${i ? '<span class="plus">+</span>' : ''}<span class="mo ${t}"><b>${t === 's' ? '-' : ''}${esc(m)}${t === 'p' ? '-' : ''}</b><small>${t === 'p' ? '字首' : t === 's' ? '字尾' : '字根'}${z ? ' · ' + esc(z.split('；')[0]) : ''}</small></span>`).join('')}</div></div>` : ''}
-        <div class="blk"><div class="lab">例句 · 點單字查意思</div>
-          <div class="example" id="ex">${entry.x ? tokenizeExample(entry.x, entry.w) : '—'}</div>
-          ${entry.xz ? `<button class="linkbtn" id="showTr">顯示例句翻譯</button><div class="extr hidden" id="tr">${esc(entry.xz)}</div>` : ''}
-        </div>
         <button class="btn block nextbtn" id="next" style="min-height:56px;font-size:18px">下一張 ›</button>
       </div>
     </div>`;
@@ -803,9 +810,7 @@ function renderBack() {
   }
   const pgi = $('#pgImg');
   if (pgi) pgi.onerror = () => { const box = pgi.parentElement; if (entry.em) { box.className = 'pic'; box.textContent = entry.em; } else box.remove(); };
-  const tr = $('#showTr');
-  if (tr) tr.onclick = e => { e.stopPropagation(); $('#tr').classList.toggle('hidden'); tr.textContent = $('#tr').classList.contains('hidden') ? '顯示例句翻譯' : '隱藏例句翻譯'; };
-  $$('#ex .tk, .synant .chip').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+  $$('.synant .chip').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
 }
 
 /* ---------- 長單字自動縮小字級，不在字中間斷行 ---------- */
