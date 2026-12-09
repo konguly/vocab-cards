@@ -402,7 +402,7 @@ class Profile {
     }
     return { learned, mastered, learning: learned - mastered, dueNow, dueToday };
   }
-  newCap() { return (this.acc.newPerDay ?? 20) + (this.today().extra || 0); }
+  newCap() { return Infinity; } // 不限制每日新字數
   answer(entry, bankId, g) {
     const now = Date.now();
     let p = this.prog[entry.w];
@@ -513,7 +513,6 @@ function editAccount(a) {
   openModal(`<h3>${isNew ? '新增帳號' : '帳號設定'}</h3>
     <label class="field"><span>名字</span><input id="fName" maxlength="20" value="${esc(a.name)}" placeholder="例如：小明"></label>
     <div class="field"><span>顏色</span><div class="colors">${COLORS.map(c => `<button data-c="${c}" style="background:${c}" class="${c === a.color ? 'sel' : ''}" aria-label="顏色"></button>`).join('')}</div></div>
-    <label class="field"><span>每日新字上限</span><select id="fNew">${[5, 10, 15, 20, 30, 40, 50].map(n => `<option ${n == a.newPerDay ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label class="field"><span>4 位數密碼（可留空）</span><input id="fPin" inputmode="numeric" maxlength="4" value="${esc(a.pin || '')}" placeholder="不設密碼"></label>
     <button class="btn block" id="fSave">儲存</button>
     ${isNew ? '' : `<button class="btn danger block" id="fDel" style="margin-top:10px">刪除帳號</button>`}
@@ -525,7 +524,7 @@ function editAccount(a) {
     const pin = $('#fPin').value.trim();
     if (!name) return toast('請輸入名字');
     if (pin && !/^\d{4}$/.test(pin)) return toast('密碼要是 4 位數字');
-    Object.assign(a, { name, pin, newPerDay: +$('#fNew').value, updated: Date.now() });
+    Object.assign(a, { name, pin, updated: Date.now() });
     const i = Store.accounts.findIndex(x => x.id === a.id);
     if (i >= 0) Store.accounts[i] = a; else Store.accounts.push(a);
     await Store.saveAccounts();
@@ -572,7 +571,7 @@ async function viewHome() {
     <button class="btn block" id="start" style="min-height:58px;font-size:19px;margin-bottom:14px">開始學習</button>
     <div class="card stats">
       <div class="stat"><b>${c.dueNow}</b><span>待複習</span></div>
-      <div class="stat"><b>${Math.max(0, P.newCap() - t.nw)}</b><span>今日可學新字</span></div>
+      <div class="stat"><b>${t.nw}</b><span>今日新學</span></div>
       <div class="stat"><b>${c.mastered}</b><span>已熟記</span></div>
     </div>
     <div class="section-title">選擇要背的單字庫</div>
@@ -631,8 +630,7 @@ function updateQueueInfo() {
   const P = S.profile, el = $('#qinfo');
   if (!el) return;
   const due = P.dueList().length;
-  const newLeft = Math.max(0, P.newCap() - P.today().nw);
-  el.innerHTML = `<span>待複習 <b>${due}</b></span><span>今日新字剩 <b>${newLeft}</b></span><span>本次已答 <b>${S.session.stats.r}</b></span>`;
+  el.innerHTML = `<span>待複習 <b>${due}</b></span><span>今日新學 <b>${P.today().nw}</b></span><span>本次已答 <b>${S.session.stats.r}</b></span>`;
 }
 async function pickNew() {
   // 新字從目前單字庫中「還沒學過」的字隨機挑選
@@ -866,20 +864,16 @@ async function showWaiting() {
   const bankLeft = bk ? bk.words.some(w => !S.profile.prog[w]) : false;
   const nx = soonestLearning();
   const P = S.profile;
-  const capHit = P.today().nw >= P.newCap();
   $('#stage').innerHTML = `
     <div class="flash"><div class="waiting">
       <div style="font-size:42px">☕</div>
       <div id="wMsg"></div>
       <div class="big" id="wCount"></div>
-      ${capHit && bankLeft ? `<button class="btn secondary" id="more">再加學 5 個新字</button>` : ''}
       ${!bankLeft ? `<div class="small muted">這個單字庫的新字都學過了，可以在首頁換一個單字庫。</div>` : ''}
       <button class="btn ghost" id="endNow">結束這次學習</button>
     </div></div>`;
   ss.waitNext = nx;
   updateWaiting();
-  const more = $('#more');
-  if (more) more.onclick = async () => { P.today().extra = (P.today().extra || 0) + 5; await P.saveLog(); nextCard(); };
   $('#endNow').onclick = () => finishSession(true);
 }
 function updateWaiting() {
@@ -890,7 +884,7 @@ function updateWaiting() {
   const ms = nx[1].d - Date.now();
   if (ms <= 0) return nextCard();
   if (ms > 10 * MIN) {
-    msg.innerHTML = `今日新字已達上限，<br>下一張複習卡要 ${fmtDur(ms)} 後才到期。`;
+    msg.innerHTML = `下一張複習卡要 ${fmtDur(ms)} 後才到期。`;
     cnt.textContent = '';
   } else {
     msg.innerHTML = `下一張複習卡「${esc(nx[0])}」<br>倒數`;
