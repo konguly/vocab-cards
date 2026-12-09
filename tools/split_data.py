@@ -24,8 +24,13 @@ if os.path.isdir(f'{DST}/lex'):
     shutil.rmtree(f'{DST}/lex')
 os.makedirs(f'{DST}/lex')
 groups = {}
-key = lambda w: w[0].lower() if 'a' <= w[0].lower() <= 'z' else '_'
+def key(w):
+    w = w.lower()
+    a = w[0] if 'a' <= w[0] <= 'z' else '_'
+    b = w[1] if len(w) > 1 and 'a' <= w[1] <= 'z' else '_'
+    return a + b
 for w, v in L['lex'].items():
+    v = [v[0], v[1][:90]]
     groups.setdefault(key(w), {'lex': {}, 'forms': {}})['lex'][w] = v
 for f, lem in L['forms'].items():
     groups.setdefault(key(f), {'lex': {}, 'forms': {}})['forms'][f] = lem

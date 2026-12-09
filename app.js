@@ -295,8 +295,16 @@ const Banks = {
     }
   },
   lexCache: {},
+  lexKey(word) {
+    const w = word.toLowerCase();
+    return (/[a-z]/.test(w[0] || '') ? w[0] : '_') + (/[a-z]/.test(w[1] || '') ? w[1] : '_');
+  },
+  // 預先下載卡片上會用到的字典小檔（例句、同義字、反義字）
+  prefetchLex(words) {
+    for (const w of words) if (w) this.lexFor(w.toLowerCase().replace(/[’']s$/, ''));
+  },
   async lexFor(word) {
-    const c = word[0] && /[a-z]/.test(word[0]) ? word[0] : '_';
+    const c = this.lexKey(word);
     if (!this.lexCache[c]) this.lexCache[c] = this.fetchJson(`data/lex/${c}.json`).catch(() => ({ lex: {}, forms: {} }));
     return this.lexCache[c];
   },
@@ -755,6 +763,7 @@ function renderFront() {
       </div>
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
+  setTimeout(() => Banks.prefetchLex([...(entry.x || '').match(/[A-Za-z]+(?:[’'][A-Za-z]+)?/g) || [], ...(entry.sy || []), ...(entry.an || [])]), 400);
   setTimeout(() => { if (S.session?.cur?.entry === entry && S.session.side === 'A') Speech.say([[entry.w, 'en']]); }, 150);
   $$('.answer [data-g]').forEach(b => b.onclick = () => answer(+b.dataset.g));
 }
@@ -839,7 +848,8 @@ async function showPopup(tokEl) {
   popupEl.innerHTML = `<div class="pw">${esc(word)}</div><div class="pz">查詢中…</div>`;
   document.body.appendChild(popupEl);
   placePopup();
-  const info = await lookupWord(word);
+  const cur = S.session?.cur?.entry;
+  const info = cur && tokEl.classList.contains('hit') ? { w: cur.w, z: zhForSpeech(cur.z), e: cur.e } : await lookupWord(word);
   if (popupFor !== tokEl || !popupEl) return;
   const lemma = info.w && info.w.toLowerCase() !== word.toLowerCase() ? `<small>← ${esc(info.w)}</small>` : '';
   popupEl.innerHTML = `<div class="pw">${esc(word)}${lemma}</div><div class="pz">${esc(info.z || '')}</div>${info.e ? `<div class="pe">${esc(info.e)}</div>` : ''}`;
