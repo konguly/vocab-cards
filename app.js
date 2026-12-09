@@ -1028,7 +1028,7 @@ async function viewBankManager() {
     <div class="topbar"><button class="iconbtn" id="back" aria-label="返回">‹</button><h2>單字庫管理</h2></div>
     <div class="section-title">內建單字庫（新字隨機出題）</div>
     ${Banks.index.map(b => `<div class="card" style="padding:12px 14px"><b>${esc(b.name)}</b><div class="small muted">${esc(b.desc)} · ${b.count} 字</div></div>`).join('')}
-    <div class="section-title">自訂單字庫（這台裝置所有帳號共用）</div>
+    <div class="section-title">自訂單字庫（所有帳號共用；登入雲端後會同步到其他裝置）</div>
     ${custom.length ? custom.map(b => `<div class="card row" style="padding:12px 14px"><div class="grow"><b>${esc(b.name)}</b><div class="small muted">${b.count} 字 · ${new Date(b.created).toLocaleDateString()}</div></div><button class="btn danger" data-del="${b.id}" style="min-height:40px">刪除</button></div>`).join('') : '<div class="card muted small">還沒有自訂單字庫。</div>'}
     <div class="card">
       <b>匯入 CSV 單字表</b>
@@ -1052,6 +1052,8 @@ async function viewBankManager() {
     await DB.set('custombanks', Banks.customIndex);
     await DB.del('cb:' + m.id);
     delete Banks.cache[m.id];
+    const bt = await DB.get('bankTombstones', {}); bt[m.id] = Date.now(); await DB.set('bankTombstones', bt);
+    Cloud.dirty();
     go('banks');
   });
 }
@@ -1300,10 +1302,17 @@ const Cloud = {
     await Store.saveAccounts();
     // 自訂單字庫
     const bs = await fs.getDocs(fs.collection(db, 'users', uid, 'banks'));
+    const btomb = await DB.get('bankTombstones', {});
     for (const d of bs.docs) {
-      if (Banks.customIndex.find(b => b.id === d.id)) continue;
       const r = d.data();
-      if (r.deleted) continue;
+      if (r.deleted) { // 其他裝置刪除了這個單字庫
+        if (Banks.customIndex.find(b => b.id === d.id)) {
+          Banks.customIndex = Banks.customIndex.filter(b => b.id !== d.id);
+          await DB.del('cb:' + d.id); delete Banks.cache[d.id]; changed = true;
+        }
+        continue;
+      }
+      if (btomb[d.id] || Banks.customIndex.find(b => b.id === d.id)) continue;
       const words = JSON.parse(r.words || '[]');
       await DB.set('cb:' + d.id, { id: d.id, name: r.name, words });
       Banks.customIndex.push({ id: d.id, name: r.name, desc: '自訂匯入', count: words.length, created: r.created || Date.now() });
@@ -1339,6 +1348,10 @@ const Cloud = {
     const tomb = await DB.get('tombstones', {});
     for (const [id, t] of Object.entries(tomb)) {
       await put(`m:${id}`, fs.doc(db, 'users', uid, 'profiles', id), { deleted: true, updated: t }, 'deleted' + t);
+    }
+    const btomb = await DB.get('bankTombstones', {});
+    for (const [id, t] of Object.entries(btomb)) {
+      await put(`b:${id}`, fs.doc(db, 'users', uid, 'banks', id), { deleted: true, updated: t }, 'deleted' + t);
     }
     for (const b of Banks.customIndex) {
       const d = await DB.get('cb:' + b.id, { words: [] });
