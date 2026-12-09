@@ -212,7 +212,7 @@ function zhForSpeech(z) {
 
 /* ================= word banks ================= */
 const Banks = {
-  index: [], cache: {}, lexicon: null, customIndex: [],
+  index: [], cache: {}, pending: {}, customIndex: [],
   async loadIndex() {
     try { this.index = await (await fetch('data/banks.json')).json(); } catch (e) { this.index = []; }
     this.customIndex = await DB.get('custombanks', []);
@@ -221,30 +221,91 @@ const Banks = {
     return [...this.index.map(b => ({ ...b, custom: false })), ...this.customIndex.map(b => ({ ...b, custom: true }))];
   },
   meta(id) { return this.all().find(b => b.id === id); },
+  // 內建單字庫：index.json 只有單字清單，詳細資料分成每 150 字一個小檔，需要時才下載
+  async fetchJson(url, tries = 3) {
+    for (let i = 0; ; i++) {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(r.status);
+        return await r.json();
+      } catch (e) {
+        if (i >= tries - 1) throw e;
+        await new Promise(res => setTimeout(res, 800 * (i + 1)));
+      }
+    }
+  },
   async get(id) {
     if (this.cache[id]) return this.cache[id];
+    if (this.pending[id]) return this.pending[id];
     const m = this.meta(id);
     if (!m) return null;
-    let data;
-    if (m.custom) data = await DB.get('cb:' + id, { words: [] });
-    else data = await (await fetch(m.file)).json();
-    data.map = new Map(data.words.map(w => [w.w, w]));
-    this.cache[id] = data;
-    return data;
+    this.pending[id] = (async () => {
+      let data;
+      if (m.custom) {
+        const d = await DB.get('cb:' + id, { words: [] });
+        data = { custom: true, words: d.words.map(w => w.w), entries: new Map(d.words.map(w => [w.w, w])) };
+      } else {
+        const d = await this.fetchJson(m.file);
+        data = { custom: false, words: d.words, chunk: d.chunk, base: m.file.replace(/index\.json$/, ''), chunks: {} };
+      }
+      data.pos = new Map(data.words.map((w, i) => [w, i]));
+      data.lpos = new Map(data.words.map((w, i) => [w.toLowerCase(), i]));
+      this.cache[id] = data;
+      delete this.pending[id];
+      return data;
+    })();
+    try { return await this.pending[id]; } catch (e) { delete this.pending[id]; throw e; }
+  },
+  async chunkOf(data, i) {
+    const k = Math.floor(i / data.chunk);
+    if (!data.chunks[k]) data.chunks[k] = this.fetchJson(`${data.base}c${k}.json`).then(d => new Map(d.words.map(w => [w.w, w])));
+    try { return await data.chunks[k]; } catch (e) { delete data.chunks[k]; throw e; }
+  },
+  async entryIn(data, word, lower = false) {
+    if (!data) return null;
+    const i = (lower ? data.lpos : data.pos).get(lower ? word.toLowerCase() : word);
+    if (i === undefined) return null;
+    if (data.custom) return data.entries.get(data.words[i]);
+    return (await this.chunkOf(data, i)).get(data.words[i]) || null;
   },
   async entry(bankId, word) {
-    const b = await this.get(bankId);
-    if (b && b.map.has(word)) return b.map.get(word);
+    const hit = await this.entryIn(await this.get(bankId).catch(() => null), word);
+    if (hit) return hit;
     for (const m of this.all()) {
-      const bb = await this.get(m.id);
-      if (bb && bb.map.has(word)) return bb.map.get(word);
+      if (m.id === bankId) continue;
+      const e = await this.entryIn(await this.get(m.id).catch(() => null), word);
+      if (e) return e;
     }
     return null;
   },
-  async loadLexicon() {
-    if (this.lexicon) return this.lexicon;
-    try { this.lexicon = await (await fetch('data/lexicon.json')).json(); } catch (e) { this.lexicon = { lex: {}, forms: {} }; }
-    return this.lexicon;
+  async builtinEntry(word) {
+    for (const m of this.index) {
+      const e = await this.entryIn(await this.get(m.id).catch(() => null), word, true);
+      if (e) return e;
+    }
+    return null;
+  },
+  // 背景先下載目前單字庫的其他小檔，之後就能離線使用
+  async prefetch(id) {
+    const data = await this.get(id).catch(() => null);
+    if (!data || data.custom) return;
+    for (let i = 0; i < data.words.length; i += data.chunk) {
+      if (S.session && S.session.busy) await new Promise(r => setTimeout(r, 1500));
+      await this.chunkOf(data, i).catch(() => {});
+    }
+  },
+  lexCache: {},
+  async lexFor(word) {
+    const c = word[0] && /[a-z]/.test(word[0]) ? word[0] : '_';
+    if (!this.lexCache[c]) this.lexCache[c] = this.fetchJson(`data/lex/${c}.json`).catch(() => ({ lex: {}, forms: {} }));
+    return this.lexCache[c];
+  },
+  async lexLookup(word) {
+    const L = await this.lexFor(word);
+    if (L.lex[word]) return { w: word, v: L.lex[word] };
+    const lem = L.forms[word];
+    if (lem) { const L2 = await this.lexFor(lem); if (L2.lex[lem]) return { w: lem, v: L2.lex[lem] }; }
+    return null;
   },
 };
 
@@ -253,12 +314,13 @@ const onlineCache = new Map();
 async function lookupWord(tokenRaw) {
   const tok = tokenRaw.toLowerCase().replace(/’/g, "'").replace(/'s$/, '');
   if (NAMES.has(tok) && /^[A-Z]/.test(tokenRaw)) return { w: tokenRaw, z: '（人名）', e: 'a person\'s name' };
-  const L = await Banks.loadLexicon();
-  const cands = [tok, L.forms[tok]];
+  const cands = [tok];
   const stems = [[/ies$/, 'y'], [/ied$/, 'y'], [/ing$/, ''], [/ing$/, 'e'], [/ed$/, ''], [/ed$/, 'e'], [/d$/, ''], [/es$/, ''], [/s$/, ''], [/ly$/, ''], [/er$/, ''], [/est$/, '']];
   for (const [re, rep] of stems) if (re.test(tok)) cands.push(tok.replace(re, rep));
   for (const c of cands) {
-    if (c && L.lex[c]) return { w: c, z: L.lex[c][0], e: L.lex[c][1] };
+    if (!c) continue;
+    const hit = await Banks.lexLookup(c);
+    if (hit) return { w: hit.w, z: hit.v[0], e: hit.v[1] };
   }
   const on = await lookupOnline(tok);
   if (on && (on.z || on.e)) return { w: tok, z: on.z, e: on.e };
@@ -570,7 +632,6 @@ async function viewStudy() {
   const key = P.slotKey(slot);
   if (P.slotUsed(slot) >= P.limitSec()) return go('home');
   S.session = { slot, key, cur: null, side: 'A', last: null, timeUp: false, stats: { r: 0, c: 0, nw: 0 }, startUsed: P.slotUsed(slot), newPtr: 0 };
-  Banks.loadLexicon();
   app().innerHTML = `
     <div class="topbar" style="margin-bottom:8px">
       <button class="iconbtn" id="quit" aria-label="結束">✕</button>
@@ -623,33 +684,57 @@ async function pickNew() {
   const P = S.profile;
   const bank = await Banks.get(P.acc.bank);
   if (!bank) return null;
-  const left = bank.words.filter(w => !P.prog[w.w]);
+  const left = bank.words.filter(w => !P.prog[w]);
   if (!left.length) return null;
-  return left[Math.floor(Math.random() * left.length)];
+  const w = left[Math.floor(Math.random() * left.length)];
+  return Banks.entryIn(bank, w);
 }
 async function nextCard() {
   const P = S.profile, ss = S.session;
   closePopup();
   if (ss.timeUp) return finishSession();
-  const now = Date.now();
-  let due = P.dueList(now);
-  // avoid showing the same card twice in a row when another one is waiting
-  if (due.length > 1 && ss.last && due[0][0] === ss.last) due = [due[1], due[0], ...due.slice(2)];
-  let entry = null, bankId = null, kind = '';
-  if (due.length) {
-    const [w, p] = due[0];
-    entry = await Banks.entry(p.b, w);
-    bankId = p.b; kind = 'review';
-    if (!entry) { delete P.prog[w]; P.saveProg(); return nextCard(); } // bank removed
-  } else if (P.today().nw < P.newCap()) {
-    entry = await pickNew();
-    bankId = P.acc.bank; kind = 'new';
+  ss.busy = true;
+  // 下載資料超過 0.3 秒就顯示「載入中」
+  const loadTimer = setTimeout(() => {
+    const st = $('#stage');
+    if (st && ss.busy) st.innerHTML = `<div class="flash"><div class="waiting"><div style="font-size:38px">⏳</div><div>載入單字中…</div><div class="small muted">第一次使用或網路較慢時需要幾秒鐘，下載過的單字之後就不用再等。</div></div></div>`;
+  }, 300);
+  try {
+    ss.skip ||= new Set();
+    const now = Date.now();
+    let due = P.dueList(now).filter(([w]) => !ss.skip.has(w));
+    // avoid showing the same card twice in a row when another one is waiting
+    if (due.length > 1 && ss.last && due[0][0] === ss.last) due = [due[1], due[0], ...due.slice(2)];
+    let entry = null, bankId = null, kind = '';
+    while (due.length && !entry) {
+      const [w, p] = due.shift();
+      entry = await Banks.entry(p.b, w);
+      bankId = p.b; kind = 'review';
+      if (!entry) ss.skip.add(w); // 找不到這個字（例如自訂單字庫已刪除）：這次先跳過，不刪除紀錄
+    }
+    if (!entry && P.today().nw < P.newCap()) {
+      entry = await pickNew();
+      bankId = P.acc.bank; kind = 'new';
+    }
+    ss.busy = false;
+    clearTimeout(loadTimer);
+    if (S.session !== ss) return;
+    if (!entry) return showWaiting();
+    ss.cur = { entry, bankId, kind };
+    ss.side = 'A';
+    updateQueueInfo();
+    renderFront();
+    if (!ss.prefetched) { ss.prefetched = true; Banks.prefetch(P.acc.bank); }
+  } catch (e) {
+    ss.busy = false;
+    clearTimeout(loadTimer);
+    console.error(e);
+    const st = $('#stage');
+    if (st) {
+      st.innerHTML = `<div class="flash"><div class="waiting"><div style="font-size:38px">📶</div><div>單字資料下載失敗，請檢查網路。</div><button class="btn" id="retry">重試</button></div></div>`;
+      $('#retry').onclick = () => nextCard();
+    }
   }
-  if (!entry) return showWaiting();
-  ss.cur = { entry, bankId, kind };
-  ss.side = 'A';
-  updateQueueInfo();
-  renderFront();
 }
 function renderFront() {
   const { entry, kind } = S.session.cur;
@@ -791,7 +876,8 @@ async function showWaiting() {
   ss.side = 'W';
   ss.cur = null;
   updateQueueInfo();
-  const bankLeft = await pickNew();
+  const bk = await Banks.get(S.profile.acc.bank).catch(() => null);
+  const bankLeft = bk ? bk.words.some(w => !S.profile.prog[w]) : false;
   const nx = soonestLearning();
   const P = S.profile;
   const capHit = P.today().nw >= P.newCap();
@@ -927,10 +1013,10 @@ async function viewProgress() {
   // bank progress (load lazily)
   const rows = [];
   for (const b of Banks.all()) {
-    const data = await Banks.get(b.id);
+    const data = await Banks.get(b.id).catch(() => null);
     if (!data) continue;
     let learned = 0, mastered = 0;
-    for (const w of data.words) { const p = P.prog[w.w]; if (p) { learned++; if (p.s >= MASTER_STEP) mastered++; } }
+    for (const w of data.words) { const p = P.prog[w]; if (p) { learned++; if (p.s >= MASTER_STEP) mastered++; } }
     rows.push(`<div style="margin-bottom:12px"><div class="row"><b class="grow" style="font-size:15px">${esc(b.name)}</b><span class="small muted">${learned} / ${data.words.length}</span></div>
       <div class="bar"><i style="width:${data.words.length ? learned / data.words.length * 100 : 0}%"></i></div>
       <div class="small muted">已熟記 ${mastered} 字</div></div>`);
@@ -1001,8 +1087,6 @@ async function importCsv(file) {
   if (!rows.length) return say('檔案裡沒有單字。');
   say(`讀到 ${rows.length} 個字，正在補齊資料…`);
   // built-in lookup table
-  const built = new Map();
-  for (const b of Banks.index) { const d = await Banks.get(b.id); for (const w of d.words) if (!built.has(w.w.toLowerCase())) built.set(w.w.toLowerCase(), w); }
   const words = [], seen = new Set();
   let online = 0, missing = 0;
   for (const r of rows) {
@@ -1010,15 +1094,14 @@ async function importCsv(file) {
     if (seen.has(w.toLowerCase())) continue;
     seen.add(w.toLowerCase());
     const e = { w, p: r[1] || '', ph: '', z: r[2] || '', e: r[3] || '', x: r[4] || '', xz: '' };
-    const b = built.get(w.toLowerCase());
+    const b = await Banks.builtinEntry(w).catch(() => null);
     if (b) {
       e.p ||= b.p; e.ph = b.ph; e.z ||= b.z; e.e ||= b.e;
       if (!e.x) { e.x = b.x; e.xz = b.xz; }
     }
     if (!e.z || !e.e || !e.x) {
-      const L = await Banks.loadLexicon();
-      const lx = L.lex[w.toLowerCase()];
-      if (lx) { e.z ||= lx[0]; e.e ||= lx[1]; }
+      const lx = await Banks.lexLookup(w.toLowerCase());
+      if (lx) { e.z ||= lx.v[0]; e.e ||= lx.v[1]; }
     }
     if (!e.z || !e.e || !e.x) {
       const on = await lookupOnline(w);
