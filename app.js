@@ -13,6 +13,56 @@ function intervalFor(step) {
   return Math.round(days) * DAY;
 }
 const MASTER_STEP = 8; // reached once a card has passed the 6-day interval
+const NEW_START = 2; // 新字第一次按「會」從 2 分鐘那關開始
+const EASE_START = 2.5, EASE_MIN = 1.3, EASE_MAX = 3.5;
+const GRADES = [
+  { g: 0, key: 'again', sym: '✕', label: '不會', cls: 'x' },
+  { g: 1, key: 'hard', sym: '△', label: '模糊', cls: 'h' },
+  { g: 2, key: 'good', sym: '✓', label: '會', cls: 'v' },
+  { g: 3, key: 'easy', sym: '★', label: '簡單', cls: 'e' },
+];
+const clampEase = e => Math.min(EASE_MAX, Math.max(EASE_MIN, Math.round(e * 100) / 100));
+function fuzz(ms) {
+  if (ms < DAY) return ms;
+  return Math.round(ms * (0.95 + Math.random() * 0.1) / MIN) * MIN; // ±5%
+}
+/** 計算按下某個評分後的排程（不改動原資料）。p 為 undefined 代表新字。 */
+function schedule(p, g) {
+  const ease0 = p?.e ?? EASE_START;
+  let ease = ease0;
+  if (g === 1) ease -= 0.15;
+  if (g === 3) ease += 0.15;
+  if (!p) { // 新字
+    if (g === 0) return { s: 1, ivl: intervalFor(0), ease: clampEase(ease) };
+    if (g === 1) return { s: NEW_START, ivl: intervalFor(NEW_START - 1), ease: clampEase(ease) };
+    if (g === 2) return { s: NEW_START + 1, ivl: intervalFor(NEW_START), ease: clampEase(ease) };
+    return { s: MASTER_STEP, ivl: intervalFor(MASTER_STEP - 1), ease: clampEase(ease) }; // 簡單：直接 6 天
+  }
+  const s = p.s;
+  if (s < MASTER_STEP) { // 學習階段：固定關卡
+    if (g === 0) return { s: 1, ivl: intervalFor(0), ease: clampEase(ease) };
+    if (g === 1) return { s, ivl: intervalFor(Math.max(0, s - 1)), ease: clampEase(ease) };
+    if (g === 2) return { s: s + 1, ivl: intervalFor(s), ease: clampEase(ease) };
+    if (s >= MASTER_STEP - 1) return { s: MASTER_STEP, ivl: intervalFor(MASTER_STEP - 1) * 1.3, ease: clampEase(ease) };
+    const idx = Math.min(s + 2, MASTER_STEP - 1);
+    return { s: idx + 1, ivl: intervalFor(idx), ease: clampEase(ease) };
+  }
+  // 已熟記（≥6 天）：每個字有自己的倍數
+  const prev = p.ivl || intervalFor(s - 1);
+  if (g === 0) return { s: 6, ivl: 10 * MIN, ease: clampEase(ease0 - 0.2), lapse: true }; // 10 分鐘後重學，之後從 1 天接回去
+  if (g === 1) return { s: s + 1, ivl: Math.max(prev * 1.2, prev + DAY), ease: clampEase(ease) };
+  if (g === 2) return { s: s + 1, ivl: prev * ease0, ease: clampEase(ease) };
+  return { s: s + 1, ivl: prev * ease0 * 1.3, ease: clampEase(ease) };
+}
+function fmtIvl(ms) {
+  if (ms < MIN) return Math.round(ms / SEC) + '秒';
+  if (ms < HOUR) return Math.round(ms / MIN) + '分';
+  if (ms < DAY) return Math.round(ms / HOUR) + '小時';
+  const d = ms / DAY;
+  if (d < 60) return Math.round(d) + '天';
+  if (d < 365) return Math.round(d / 30) + '個月';
+  return (d / 365).toFixed(1) + '年';
+}
 const DAY_START_HOUR = 4; // a "day" runs 04:00 → 04:00
 const SLOTS = [
   { k: 'm', name: '早上', from: 4, to: 11 },
@@ -283,23 +333,18 @@ class Profile {
     return { learned, mastered, learning: learned - mastered, dueNow, dueToday };
   }
   newCap() { return (this.acc.newPerDay ?? 20) + (this.today().extra || 0); }
-  answer(entry, bankId, correct) {
+  answer(entry, bankId, g) {
     const now = Date.now();
     let p = this.prog[entry.w];
     const isNew = !p;
+    const r = schedule(p, g);
     if (!p) p = this.prog[entry.w] = { b: bankId, s: 0, d: now, n: 0, l: 0, t: now, f: now };
-    if (correct) {
-      p.d = now + intervalFor(p.s);
-      p.s += 1;
-    } else {
-      p.s = 0;
-      p.d = now + intervalFor(0);
-      p.s = 1;
-      p.l += 1;
-    }
+    const ivl = fuzz(r.ivl);
+    p.s = r.s; p.e = r.ease; p.ivl = ivl; p.d = now + ivl;
+    if (g === 0 && !isNew) p.l += 1;
     p.n += 1; p.t = now;
     const t = this.today();
-    t.r++; if (correct) t.c++; if (isNew) t.nw++;
+    t.r++; if (g > 0) t.c++; if (isNew) t.nw++;
     this.saveProg(); this.saveLog();
     return p;
   }
@@ -619,25 +664,25 @@ function renderFront() {
         <div class="pos">${esc(entry.p)}</div>
         <div class="hint">🔊 點單字聽發音</div>
       </div>
-      <div class="answer">
-        <button class="x" id="btnX" aria-label="不會">✕<small>不會</small></button>
-        <button class="v" id="btnV" aria-label="會">✓<small>會</small></button>
+      <div class="answer">${GRADES.map(G => `
+        <button class="${G.cls}" data-g="${G.g}" aria-label="${G.label}">${G.sym}<small>${G.label}</small><em>${fmtIvl(schedule(p, G.g).ivl)}</em></button>`).join('')}
       </div>
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
   setTimeout(() => { if (S.session?.cur?.entry === entry && S.session.side === 'A') Speech.say([[entry.w, 'en']]); }, 150);
-  $('#btnV').onclick = () => answer(true);
-  $('#btnX').onclick = () => answer(false);
+  $$('.answer [data-g]').forEach(b => b.onclick = () => answer(+b.dataset.g));
 }
-function answer(correct) {
+function answer(g) {
   const P = S.profile, ss = S.session;
   if (!ss.cur || ss.side !== 'A') return;
   const { entry, bankId, kind } = ss.cur;
-  P.answer(entry, bankId, correct);
-  ss.stats.r++; if (correct) ss.stats.c++; if (kind === 'new') ss.stats.nw++;
+  P.answer(entry, bankId, g);
+  ss.stats.r++; if (g > 0) ss.stats.c++; if (kind === 'new') ss.stats.nw++;
   ss.last = entry.w;
-  if (correct) return nextCard();
+  if (g >= 2) return nextCard();
+  // 不會、模糊：翻到 B 面，念出單字和中文
   ss.side = 'B';
+  ss.grade = g;
   renderBack();
   Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
 }
@@ -671,7 +716,7 @@ function renderBack() {
   }).join('<br>');
   $('#stage').innerHTML = `
     <div class="flash">
-      <span class="tag" style="background:#fbe9e8;color:var(--bad)">再記一次</span>
+      ${S.session.grade === 1 ? '<span class="tag" style="background:#fff3d6;color:#a06a00">再確認一下</span>' : '<span class="tag" style="background:#fbe9e8;color:var(--bad)">再記一次</span>'}
       <div class="back" style="margin-top:10px">
         <div class="head"><button class="w" id="sayWord">${esc(entry.w)} <span style="font-size:22px">🔊</span></button>
           <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
@@ -865,21 +910,19 @@ async function viewProgress() {
     <div class="card"><div class="chart">${fc.map((n, i) => `<div class="col"><em>${n || ''}</em><i style="height:${n / maxF * 85}%;background:var(--warn)"></i><span>${i === 0 ? '今' : '+' + i}</span></div>`).join('')}</div></div>
     <div class="section-title">各單字庫進度</div>
     <div class="card" id="bankProg"><div class="muted small">計算中…</div></div>
-    <div class="section-title">各關卡的字數</div>
+    <div class="section-title">依複習間隔分組的字數</div>
     <div class="card" id="stepProg"></div>
     <button class="btn secondary block" id="exp">備份這個帳號的學習紀錄</button>`;
   $('#back').onclick = () => go(S.progFrom === 'accounts' ? 'accounts' : 'home');
   $('#exp').onclick = () => exportAccount(a);
-  // steps histogram
-  const labels = ['5 秒', '25 秒', '2 分', '10 分', '1 小時', '5 小時', '1 天', '6 天'];
-  const hist = {};
-  for (const p of Object.values(P.prog)) { const k = Math.min(p.s, 11); hist[k] = (hist[k] || 0) + 1; }
-  const stepRows = [];
-  for (let s = 1; s <= 11; s++) {
-    if (!hist[s]) continue;
-    const lab = s - 1 < labels.length ? labels[s - 1] : `${Math.round(intervalFor(s - 1) / DAY)} 天${s === 11 ? '+' : ''}`;
-    stepRows.push(`<div class="kv"><span>第 ${s} 關（間隔 ${lab}）</span><b>${hist[s]}</b></div>`);
+  // 依目前間隔分組
+  const groups = [['1 分鐘內', MIN], ['1 小時內', HOUR], ['1 天內', DAY], ['1–6 天', 6 * DAY + HOUR], ['1–2 週', 15 * DAY], ['2 週–1 個月', 31 * DAY], ['1–3 個月', 93 * DAY], ['3 個月以上', Infinity]];
+  const hist = groups.map(() => 0);
+  for (const p of Object.values(P.prog)) {
+    const iv = p.ivl || intervalFor(Math.max(0, p.s - 1));
+    hist[groups.findIndex(([, lim]) => iv < lim)]++;
   }
+  const stepRows = groups.map(([lab], i) => hist[i] ? `<div class="kv"><span>${lab}</span><b>${hist[i]}</b></div>` : '').filter(Boolean);
   $('#stepProg').innerHTML = stepRows.join('') || '<div class="muted small">還沒有資料</div>';
   // bank progress (load lazily)
   const rows = [];
@@ -1001,7 +1044,8 @@ async function importCsv(file) {
 function showAbout() {
   openModal(`<h3>關於單字記憶卡</h3>
     <div class="small" style="line-height:1.7">
-    <p><b>複習間隔</b>：5 秒 → 25 秒 → 2 分 → 10 分 → 1 小時 → 5 小時 → 1 天 → 6 天 → 15 天 → 38 天 → 95 天…（之後每次 ×2.5）。按 ✕ 就從頭開始。</p>
+    <p><b>複習關卡</b>：5 秒 → 25 秒 → 2 分 → 10 分 → 1 小時 → 5 小時 → 1 天 → 6 天，之後每次乘上這個字自己的倍數（起始 2.5，例如 15 天、38 天、95 天）。</p>
+    <p><b>四個按鈕</b>（按鈕下方會顯示下次多久後出現）：<br>✕ 不會：翻到背面，5 秒後重來；已熟記的字則 10 分鐘後重學，之後從 1 天接回去，倍數 −0.2。<br>△ 模糊：翻到背面，留在同一關；熟記後間隔 ×1.2，倍數 −0.15。<br>✓ 會：前進一關；新字從 2 分鐘開始。<br>★ 簡單：跳兩關，新字直接排到 6 天後；倍數 +0.15。<br>1 天以上的間隔會隨機加減 5%，避免同一天擠太多字。</p>
     <p><b>每天三個時段</b>（早上 4–11 點、中午 11–17 點、晚上 17–凌晨 4 點），每個時段可學一次，預設 20 分鐘。</p>
     <p><b>資料存放</b>：帳號與學習紀錄只存在這台裝置的瀏覽器（IndexedDB），不會上傳。清除瀏覽器資料會一併刪除，請定期備份。</p>
     <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>

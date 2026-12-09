@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever app files or data change.
-const VERSION = 'v4-2026-12-08';
+const VERSION = 'v5-2026-12-09';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'data/banks.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {

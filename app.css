@@ -96,12 +96,15 @@ input, select { font: inherit; }
 button.word:active { background: var(--primary-soft); }
 .pos { font-size: 18px; color: var(--muted); font-style: italic; }
 .hint { font-size: 13px; color: var(--muted); }
-.answer { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
-.answer button { height: 84px; border-radius: 20px; font-size: 40px; font-weight: 800; color: #fff; }
+.answer { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
+.answer button { height: 96px; border-radius: 18px; font-size: 30px; font-weight: 800; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
 .answer .x { background: var(--bad); }
+.answer .h { background: #e39a2d; }
 .answer .v { background: var(--good); }
+.answer .e { background: #3f6fb5; }
+.answer em { font-style: normal; font-size: 12px; font-weight: 600; opacity: .95; margin-top: 4px; background: rgba(255,255,255,.22); padding: 1px 7px; border-radius: 99px; }
 .answer button:active { transform: scale(.97); }
-.answer small { display: block; font-size: 12px; font-weight: 500; opacity: .9; margin-top: -4px; }
+.answer small { display: block; font-size: 14px; font-weight: 600; margin-top: 4px; }
 
 .back { flex: 1; display: flex; flex-direction: column; gap: 14px; }
 .back .head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; }
