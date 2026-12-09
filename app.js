@@ -514,7 +514,7 @@ function editAccount(a) {
     <label class="field"><span>每次學習時間（分鐘）</span><select id="fMin">${[10, 15, 20, 25, 30].map(n => `<option ${n == a.minutes ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label class="field"><span>4 位數密碼（可留空）</span><input id="fPin" inputmode="numeric" maxlength="4" value="${esc(a.pin || '')}" placeholder="不設密碼"></label>
     <button class="btn block" id="fSave">儲存</button>
-    ${isNew ? '' : `<div class="row" style="margin-top:10px"><button class="btn secondary grow" id="fExport">備份此帳號</button><button class="btn danger grow" id="fDel">刪除帳號</button></div>`}
+    ${isNew ? '' : `<button class="btn danger block" id="fDel" style="margin-top:10px">刪除帳號</button>`}
     <button class="btn ghost block" id="fCancel" style="margin-top:6px">取消</button>`);
   $$('#modal .colors button').forEach(b => b.onclick = () => { a.color = b.dataset.c; $$('#modal .colors button').forEach(x => x.classList.toggle('sel', x === b)); });
   $('#fCancel').onclick = closeModal;
@@ -534,43 +534,15 @@ function editAccount(a) {
   };
   if (!isNew) {
     $('#fDel').onclick = async () => {
-      if (!confirm(`確定刪除「${a.name}」？所有學習紀錄都會刪除，無法復原。`)) return;
+      if (!confirm(`確定刪除「${a.name}」？所有學習紀錄都會刪除（已登入雲端時，其他裝置上的這個帳號也會一起刪除），無法復原。`)) return;
       await deleteLocalAccount(a.id);
       const tomb = await DB.get('tombstones', {}); tomb[a.id] = Date.now(); await DB.set('tombstones', tomb);
       Cloud.dirty();
       closeModal(); go('accounts');
     };
-    $('#fExport').onclick = () => exportAccount(a);
   }
 }
 
-/* ================= backup ================= */
-async function exportAccount(a) {
-  const data = { app: 'vocab-cards', v: 1, account: a, prog: await DB.get('prog:' + a.id, {}), log: await DB.get('log:' + a.id, {}), sess: await DB.get('sess:' + a.id, {}), exported: new Date().toISOString() };
-  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url; link.download = `單字記憶卡備份-${a.name}-${dayKey()}.json`;
-  document.body.appendChild(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-  toast('已下載備份檔');
-}
-function importAccount() {
-  pickFile('.json,application/json', async file => {
-    try {
-      const d = JSON.parse(await file.text());
-      if (d.app !== 'vocab-cards' || !d.account) throw new Error('bad');
-      let a = d.account;
-      a.updated = Date.now();
-      if (Store.acc(a.id) && !confirm(`這台裝置已有「${a.name}」，要用備份覆蓋嗎？`)) return;
-      Store.accounts = Store.accounts.filter(x => x.id !== a.id).concat([a]);
-      await Store.saveAccounts();
-      await DB.set('prog:' + a.id, d.prog || {}); await DB.set('log:' + a.id, d.log || {}); await DB.set('sess:' + a.id, d.sess || {});
-      toast(`已還原「${a.name}」`);
-      go('accounts');
-    } catch (e) { toast('檔案格式不正確'); }
-  });
-}
 function pickFile(accept, cb) {
   const inp = document.createElement('input');
   inp.type = 'file'; inp.accept = accept;
@@ -1024,10 +996,8 @@ async function viewProgress() {
     <div class="section-title">各單字庫進度</div>
     <div class="card" id="bankProg"><div class="muted small">計算中…</div></div>
     <div class="section-title">依複習間隔分組的字數</div>
-    <div class="card" id="stepProg"></div>
-    <button class="btn secondary block" id="exp">備份這個帳號的學習紀錄</button>`;
+    <div class="card" id="stepProg"></div>`;
   $('#back').onclick = () => go(S.progFrom === 'accounts' ? 'accounts' : 'home');
-  $('#exp').onclick = () => exportAccount(a);
   // 依目前間隔分組
   const groups = [['1 分鐘內', MIN], ['1 小時內', HOUR], ['1 天內', DAY], ['1–6 天', 6 * DAY + HOUR], ['1–2 週', 15 * DAY], ['2 週–1 個月', 31 * DAY], ['1–3 個月', 93 * DAY], ['3 個月以上', Infinity]];
   const hist = groups.map(() => 0);
@@ -1067,11 +1037,8 @@ async function viewBankManager() {
       <div class="row"><button class="btn grow" id="csv">選擇 CSV 檔</button><button class="btn secondary" id="tpl">下載範本</button></div>
       <div class="log hidden" id="impLog" style="margin-top:12px"></div>
     </div>
-    <div class="section-title">備份與還原</div>
-    <div class="card"><p class="small muted" style="margin:0 0 10px">在帳號設定裡可以下載每個帳號的備份檔；換手機或清除瀏覽器資料前請先備份。</p>
-      <button class="btn secondary block" id="imp">從備份檔還原帳號</button></div>`;
+`;
   $('#back').onclick = () => go(S.profile ? 'home' : 'accounts');
-  $('#imp').onclick = importAccount;
   $('#tpl').onclick = () => {
     const csv = '﻿word,pos,中文,English,例句\nabandon,v.,放棄、拋棄,to leave someone or something forever,He never abandoned his dream.\ncurious,adj.,,,\nvolcano,,,,\n';
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -1158,7 +1125,7 @@ function showAbout() {
     <p><b>複習關卡</b>：5 秒 → 25 秒 → 2 分 → 10 分 → 1 小時 → 5 小時 → 1 天 → 6 天，之後每次乘上這個字自己的倍數（起始 2.5，例如 15 天、38 天、95 天）。</p>
     <p><b>四個按鈕</b>（按鈕下方會顯示下次多久後出現）：<br>✕ 不會：翻到背面，5 秒後重來；已熟記的字則 10 分鐘後重學，之後從 1 天接回去，倍數 −0.2。<br>△ 模糊：翻到背面，留在同一關；熟記後間隔 ×1.2，倍數 −0.15。<br>✓ 會：前進一關；新字從 2 分鐘開始。<br>★ 簡單：跳兩關，新字直接排到 6 天後；倍數 +0.15。<br>1 天以上的間隔會隨機加減 5%，避免同一天擠太多字。</p>
     <p><b>每天三個時段</b>（早上 4–11 點、中午 11–17 點、晚上 17–凌晨 4 點），每個時段可學一次，預設 20 分鐘。</p>
-    <p><b>資料存放</b>：帳號與學習紀錄只存在這台裝置的瀏覽器（IndexedDB），不會上傳。清除瀏覽器資料會一併刪除，請定期備份。</p>
+    <p><b>資料存放</b>：帳號與學習紀錄存在這台裝置的瀏覽器裡；登入雲端同步後，也會同步到雲端（Firebase），換裝置登入同一個帳號即可接著學。未登入時清除瀏覽器資料會一併刪除。</p>
     <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>
     </div>
     <button class="btn block" id="ok">好</button>`);
