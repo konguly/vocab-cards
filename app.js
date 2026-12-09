@@ -416,6 +416,7 @@ class Profile {
     const t = this.today();
     t.r++; if (g > 0) t.c++; if (isNew) t.nw++;
     this.saveProg(); this.saveLog();
+    Cloud.dirty();
     return p;
   }
 }
@@ -459,9 +460,11 @@ async function viewAccounts() {
         <button class="progress-btn" data-prog="${a.id}">學習進度 ›</button>
       </div>`).join('')}
     <button class="btn block" id="addAcc" style="margin-top:6px">＋ 新增帳號</button>
-    <div class="foot">資料只存在這台裝置的瀏覽器裡。建議「加入主畫面」使用，並定期備份。<br>
+    <button class="btn secondary block" id="cloudBtn" style="margin-top:10px">${cloudLabel()}</button>
+    <div class="foot">未登入時，資料只存在這台裝置的瀏覽器裡；登入後會自動同步到雲端。<br>
       <a href="#" id="about">關於與資料來源</a></div>`;
   $('#addAcc').onclick = () => editAccount();
+  $('#cloudBtn').onclick = () => cloudDialog();
   $('#mBanks').onclick = () => go('banks');
   $('#mVoice').onclick = () => voiceSettings();
   $('#about').onclick = e => { e.preventDefault(); showAbout(); };
@@ -520,10 +523,11 @@ function editAccount(a) {
     const pin = $('#fPin').value.trim();
     if (!name) return toast('請輸入名字');
     if (pin && !/^\d{4}$/.test(pin)) return toast('密碼要是 4 位數字');
-    Object.assign(a, { name, pin, newPerDay: +$('#fNew').value, minutes: +$('#fMin').value });
+    Object.assign(a, { name, pin, newPerDay: +$('#fNew').value, minutes: +$('#fMin').value, updated: Date.now() });
     const i = Store.accounts.findIndex(x => x.id === a.id);
     if (i >= 0) Store.accounts[i] = a; else Store.accounts.push(a);
     await Store.saveAccounts();
+    Cloud.dirty();
     if (S.profile && S.profile.acc.id === a.id) S.profile.acc = a;
     closeModal();
     go(S.profile ? 'home' : 'accounts');
@@ -531,9 +535,9 @@ function editAccount(a) {
   if (!isNew) {
     $('#fDel').onclick = async () => {
       if (!confirm(`確定刪除「${a.name}」？所有學習紀錄都會刪除，無法復原。`)) return;
-      Store.accounts = Store.accounts.filter(x => x.id !== a.id);
-      await Store.saveAccounts();
-      await DB.del('prog:' + a.id); await DB.del('log:' + a.id); await DB.del('sess:' + a.id);
+      await deleteLocalAccount(a.id);
+      const tomb = await DB.get('tombstones', {}); tomb[a.id] = Date.now(); await DB.set('tombstones', tomb);
+      Cloud.dirty();
       closeModal(); go('accounts');
     };
     $('#fExport').onclick = () => exportAccount(a);
@@ -557,6 +561,7 @@ function importAccount() {
       const d = JSON.parse(await file.text());
       if (d.app !== 'vocab-cards' || !d.account) throw new Error('bad');
       let a = d.account;
+      a.updated = Date.now();
       if (Store.acc(a.id) && !confirm(`這台裝置已有「${a.name}」，要用備份覆蓋嗎？`)) return;
       Store.accounts = Store.accounts.filter(x => x.id !== a.id).concat([a]);
       await Store.saveAccounts();
@@ -575,6 +580,9 @@ function pickFile(accept, cb) {
 
 /* ================= views: home ================= */
 async function viewHome() {
+  if (Cloud.user && !Cloud.busy && Date.now() - Cloud.lastSync > 2 * MIN) {
+    Cloud.sync().then(ch => { if (ch && S.view === 'home' && !S.session) viewHome(); });
+  }
   const P = S.profile, a = P.acc;
   const c = P.counts();
   const slot = currentSlot();
@@ -626,7 +634,9 @@ async function viewHome() {
   const st = $('#start'); if (st) st.onclick = () => { Speech.unlock(); go('study'); };
   $$('[data-bank]').forEach(b => b.onclick = async () => {
     a.bank = b.dataset.bank;
+    a.updated = Date.now();
     await Store.saveAccounts();
+    Cloud.dirty();
     $$('[data-bank]').forEach(x => x.classList.toggle('sel', x === b));
   });
 }
@@ -933,6 +943,7 @@ function finishSession(manual) {
   closePopup();
   if (!ss) return go('home');
   P.saveSess(); P.saveLog();
+  Cloud.sync(true);
   const st = ss.stats;
   const rate = st.r ? Math.round(st.c / st.r * 100) : 0;
   const mins = Math.round(((P.sess[ss.key] || 0) - ss.startUsed) / 60);
@@ -955,6 +966,7 @@ function finishSession(manual) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' && S.profile) { S.profile.saveSess(); S.profile.saveLog(); }
+  if (document.visibilityState !== 'visible' && Cloud.user) Cloud.push().catch(() => {});
 });
 
 /* ================= views: progress ================= */
@@ -1131,6 +1143,7 @@ async function importCsv(file) {
   await DB.set('cb:' + id, { id, name, words });
   Banks.customIndex.push({ id, name, desc: '自訂匯入', count: words.length, created: Date.now() });
   await DB.set('custombanks', Banks.customIndex);
+  Cloud.dirty();
   say(`✅ 完成！「${name}」共 ${words.length} 字（連網查詢 ${online} 字，${missing} 字資料不完整，可修改 CSV 後重新匯入）。`);
   toast('匯入完成，可在帳號首頁選擇這個單字庫');
   setTimeout(() => S.view === 'banks' && viewBankManager().then(() => {
@@ -1185,6 +1198,264 @@ function voiceSettings() {
   $('#vCancel').onclick = () => { try { localStorage.setItem('voicePref', JSON.stringify(before)); } catch (e) {} closeModal(); };
 }
 
+/* ================= cloud sync (Firebase) ================= */
+// 網頁版 Firebase 設定本來就是公開的；資料安全由 Firestore 規則保護（每個登入帳號只能讀寫自己的資料）
+const FB_CONFIG = {
+  apiKey: 'AIzaSyAi0RSRS9yhcNy2NXu4dtHjSkHCYdZHJpM',
+  authDomain: 'vocab-cards-4518f.firebaseapp.com',
+  projectId: 'vocab-cards-4518f',
+  storageBucket: 'vocab-cards-4518f.firebasestorage.app',
+  messagingSenderId: '839094454869',
+  appId: '1:839094454869:web:8026938b274876b433a2dc',
+};
+const FB_BASE = 'https://www.gstatic.com/firebasejs/13.4.0/';
+function hashStr(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ':' + s.length; }
+const bucketOf = w => { const c = (w[0] || '').toLowerCase(); return c >= 'a' && c <= 'z' ? c : '_'; };
+
+const Cloud = {
+  mods: null, user: null, busy: false, lastSync: 0, status: '', pushTimer: null, err: '',
+  wanted() { try { return localStorage.getItem('cloudOn') === '1'; } catch (e) { return false; } },
+  setWanted(v) { try { v ? localStorage.setItem('cloudOn', '1') : localStorage.removeItem('cloudOn'); } catch (e) {} },
+  async load() {
+    if (this.mods) return this.mods;
+    if (this.loading) return this.loading;
+    this.loading = (async () => {
+      const [a, au] = await Promise.all([import(FB_BASE + 'firebase-app.js'), import(FB_BASE + 'firebase-auth.js')]);
+      let fs;
+      try { fs = await import(FB_BASE + 'firebase-firestore-lite.js'); } catch (e) { fs = await import(FB_BASE + 'firebase-firestore.js'); }
+      const app = a.initializeApp(FB_CONFIG);
+      this.auth = au.getAuth(app);
+      try { await au.setPersistence(this.auth, au.browserLocalPersistence); } catch (e) {}
+      this.db = fs.getFirestore(app);
+      this.mods = { au, fs };
+      await new Promise(res => {
+        let first = true;
+        au.onAuthStateChanged(this.auth, u => {
+          this.user = u;
+          if (first) { first = false; res(); return; }
+          refreshCloudUI();
+        });
+      });
+      return this.mods;
+    })();
+    try { return await this.loading; } catch (e) { this.loading = null; throw e; }
+  },
+  async init() {
+    if (!this.wanted()) return;
+    try {
+      await this.load();
+      refreshCloudUI();
+      if (this.user) await this.sync();
+    } catch (e) { this.err = '雲端服務載入失敗'; refreshCloudUI(); }
+  },
+  async signInGoogle() {
+    const { au } = await this.load();
+    const p = new au.GoogleAuthProvider();
+    p.setCustomParameters({ prompt: 'select_account' });
+    await au.signInWithPopup(this.auth, p);
+    this.user = this.auth.currentUser;
+    this.setWanted(true);
+  },
+  async signInEmail(email, pw, create) {
+    const { au } = await this.load();
+    if (create) await au.createUserWithEmailAndPassword(this.auth, email, pw);
+    else await au.signInWithEmailAndPassword(this.auth, email, pw);
+    this.user = this.auth.currentUser;
+    this.setWanted(true);
+  },
+  async signOut() {
+    if (!this.mods) return;
+    await this.push().catch(() => {});
+    await this.mods.au.signOut(this.auth);
+    this.user = null;
+    this.setWanted(false);
+    try { localStorage.removeItem('cloudHash'); } catch (e) {}
+  },
+  hashes() { try { return JSON.parse(localStorage.getItem('cloudHash') || '{}'); } catch (e) { return {}; } },
+  saveHashes(h) { try { localStorage.setItem('cloudHash', JSON.stringify(h)); } catch (e) {} },
+  // 學習中只上傳變更（延遲合併），回到首頁或結束時完整同步
+  dirty() {
+    if (!this.user) return;
+    clearTimeout(this.pushTimer);
+    this.pushTimer = setTimeout(() => this.push().catch(() => {}), 60 * 1000);
+  },
+  async sync(force) {
+    if (!this.user || this.busy) return false;
+    if (!force && Date.now() - this.lastSync < 30 * 1000) return false;
+    this.busy = true; this.err = ''; refreshCloudUI();
+    let changed = false;
+    try {
+      changed = await this.pull();
+      await this.push(true);
+      this.lastSync = Date.now();
+    } catch (e) {
+      console.error(e);
+      this.err = /permission/i.test(e.code || e.message) ? '沒有權限' : '同步失敗，請檢查網路';
+    }
+    this.busy = false; refreshCloudUI();
+    return changed;
+  },
+  async pull() {
+    const { fs } = this.mods, db = this.db, uid = this.user.uid;
+    let changed = false;
+    const tomb = await DB.get('tombstones', {});
+    const snap = await fs.getDocs(fs.collection(db, 'users', uid, 'profiles'));
+    for (const d of snap.docs) {
+      const id = d.id, r = d.data();
+      const local = Store.acc(id);
+      if (r.deleted) {
+        if (local && (local.updated || 0) <= (r.updated || 0)) { await deleteLocalAccount(id); changed = true; }
+        tomb[id] = Math.max(tomb[id] || 0, r.updated || 0);
+        continue;
+      }
+      if (tomb[id] && tomb[id] >= (r.updated || 0)) continue; // 這台裝置刪掉了：之後會上傳刪除
+      const meta = JSON.parse(r.meta || '{}');
+      if (!local) { Store.accounts.push(meta); changed = true; }
+      else if ((meta.updated || 0) > (local.updated || 0)) { Object.assign(local, meta); changed = true; }
+      const prog = await DB.get('prog:' + id, {});
+      const ps = await fs.getDocs(fs.collection(db, 'users', uid, 'profiles', id, 'prog'));
+      for (const b of ps.docs) {
+        const rp = JSON.parse(b.data().j || '{}');
+        for (const [w, p] of Object.entries(rp)) {
+          if (!prog[w] || (p.t || 0) > (prog[w].t || 0)) { prog[w] = p; changed = true; }
+        }
+      }
+      const log = await DB.get('log:' + id, {}), rl = JSON.parse(r.log || '{}');
+      for (const [k, v] of Object.entries(rl)) {
+        const l = log[k] || (log[k] = {});
+        for (const [f, n] of Object.entries(v)) if ((n || 0) > (l[f] || 0)) { l[f] = n; changed = true; }
+      }
+      const sess = await DB.get('sess:' + id, {}), rs = JSON.parse(r.sess || '{}');
+      for (const [k, n] of Object.entries(rs)) if ((n || 0) > (sess[k] || 0)) { sess[k] = n; changed = true; }
+      await DB.set('prog:' + id, prog); await DB.set('log:' + id, log); await DB.set('sess:' + id, sess);
+    }
+    await DB.set('tombstones', tomb);
+    await Store.saveAccounts();
+    // 自訂單字庫
+    const bs = await fs.getDocs(fs.collection(db, 'users', uid, 'banks'));
+    for (const d of bs.docs) {
+      if (Banks.customIndex.find(b => b.id === d.id)) continue;
+      const r = d.data();
+      if (r.deleted) continue;
+      const words = JSON.parse(r.words || '[]');
+      await DB.set('cb:' + d.id, { id: d.id, name: r.name, words });
+      Banks.customIndex.push({ id: d.id, name: r.name, desc: '自訂匯入', count: words.length, created: r.created || Date.now() });
+      changed = true;
+    }
+    await DB.set('custombanks', Banks.customIndex);
+    if (S.profile) { const a = Store.acc(S.profile.acc.id); if (a) { S.profile.acc = a; await S.profile.load(); } }
+    return changed;
+  },
+  async push(fromSync) {
+    if (!this.user) return;
+    if (!this.mods) await this.load();
+    const { fs } = this.mods, db = this.db, uid = this.user.uid;
+    const H = this.hashes();
+    const put = async (key, ref, data, sig) => {
+      const h = hashStr(sig);
+      if (H[key] === h) return;
+      await fs.setDoc(ref, data);
+      H[key] = h; this.saveHashes(H);
+    };
+    for (const a of Store.accounts) {
+      const id = a.id;
+      const prog = await DB.get('prog:' + id, {}), log = await DB.get('log:' + id, {}), sess = await DB.get('sess:' + id, {});
+      const buckets = {};
+      for (const [w, p] of Object.entries(prog)) (buckets[bucketOf(w)] ||= {})[w] = p;
+      for (const [b, m] of Object.entries(buckets)) {
+        const j = JSON.stringify(m);
+        await put(`p:${id}:${b}`, fs.doc(db, 'users', uid, 'profiles', id, 'prog', b), { j }, j);
+      }
+      const meta = JSON.stringify(a), lj = JSON.stringify(log), sj = JSON.stringify(sess);
+      await put(`m:${id}`, fs.doc(db, 'users', uid, 'profiles', id), { meta, log: lj, sess: sj, updated: a.updated || 0 }, meta + lj + sj);
+    }
+    const tomb = await DB.get('tombstones', {});
+    for (const [id, t] of Object.entries(tomb)) {
+      await put(`m:${id}`, fs.doc(db, 'users', uid, 'profiles', id), { deleted: true, updated: t }, 'deleted' + t);
+    }
+    for (const b of Banks.customIndex) {
+      const d = await DB.get('cb:' + b.id, { words: [] });
+      const words = JSON.stringify(d.words);
+      if (words.length > 900000) continue; // Firestore 單筆上限約 1 MB
+      await put(`b:${b.id}`, fs.doc(db, 'users', uid, 'banks', b.id), { name: b.name, created: b.created || 0, words }, b.name + words);
+    }
+    if (!fromSync) { this.lastPush = Date.now(); refreshCloudUI(); }
+  },
+};
+async function deleteLocalAccount(id) {
+  Store.accounts = Store.accounts.filter(x => x.id !== id);
+  await Store.saveAccounts();
+  await DB.del('prog:' + id); await DB.del('log:' + id); await DB.del('sess:' + id);
+}
+function cloudLabel() {
+  if (!Cloud.wanted() && !Cloud.user) return '☁️ 未登入';
+  if (Cloud.busy) return '☁️ 同步中…';
+  if (Cloud.err) return '⚠️ ' + Cloud.err;
+  if (!Cloud.user) return '☁️ 未登入';
+  if (Cloud.lastSync) { const d = new Date(Cloud.lastSync); return `☁️ 已同步 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; }
+  return '☁️ 已登入';
+}
+function refreshCloudUI() {
+  const el = $('#cloudBtn');
+  if (el) el.textContent = cloudLabel();
+}
+function cloudDialog() {
+  if (Cloud.user) {
+    const u = Cloud.user;
+    openModal(`<h3>☁️ 雲端同步</h3>
+      <div class="card"><div class="kv"><span>登入帳號</span><b>${esc(u.email || u.displayName || '已登入')}</b></div>
+      <div class="kv"><span>上次同步</span><b>${Cloud.lastSync ? new Date(Cloud.lastSync).toLocaleString() : '尚未同步'}</b></div></div>
+      <p class="small muted">這台裝置上的所有學習帳號都會同步到這個登入帳號。在別的手機或電腦用同一個帳號登入，就會看到相同的學習紀錄。</p>
+      <button class="btn block" id="cSync">立即同步</button>
+      <button class="btn secondary block" id="cOut" style="margin-top:10px">登出（這台裝置的資料會保留）</button>
+      <button class="btn ghost block" id="cClose" style="margin-top:6px">關閉</button>`);
+    $('#cSync').onclick = async () => { closeModal(); toast('同步中…'); const ch = await Cloud.sync(true); toast(Cloud.err || '同步完成'); if (ch && !S.session) go(S.profile ? S.view : 'accounts'); };
+    $('#cOut').onclick = async () => { await Cloud.signOut(); closeModal(); toast('已登出'); refreshCloudUI(); };
+    $('#cClose').onclick = closeModal;
+    return;
+  }
+  openModal(`<h3>☁️ 登入以同步學習紀錄</h3>
+    <p class="small muted" style="margin-top:-6px">登入後，這台裝置上的所有學習帳號會存到雲端；換手機或在電腦上用同一個帳號登入，就能接著學。小朋友不需要自己的帳號，家長登入一次即可。</p>
+    <button class="btn block" id="gIn" style="background:#fff;color:#1f2a28;border:1px solid var(--line)"><b style="color:#4285f4">G</b>&nbsp; 用 Google 帳號登入</button>
+    <div class="small muted" style="text-align:center;margin:14px 0 8px">或使用 Email</div>
+    <label class="field"><span>Email</span><input id="eMail" type="email" autocomplete="email" placeholder="you@example.com"></label>
+    <label class="field"><span>密碼（至少 6 個字元）</span><input id="ePw" type="password" autocomplete="current-password"></label>
+    <div class="row"><button class="btn secondary grow" id="eIn">登入</button><button class="btn secondary grow" id="eNew">註冊新帳號</button></div>
+    <div class="small" id="cMsg" style="color:var(--bad);margin-top:8px"></div>
+    <button class="btn ghost block" id="cClose" style="margin-top:6px">取消</button>`);
+  const msg = m => { $('#cMsg').textContent = m; };
+  const after = async () => {
+    closeModal(); toast('登入成功，同步中…');
+    const ch = await Cloud.sync(true);
+    toast(Cloud.err || '同步完成');
+    if (!S.session) go(S.profile ? S.view : 'accounts'); else refreshCloudUI();
+  };
+  const errText = e => ({
+    'auth/popup-blocked': '彈出視窗被擋住了，請允許彈出視窗，或改用 Email 登入。',
+    'auth/popup-closed-by-user': '登入視窗被關閉了。',
+    'auth/cancelled-popup-request': '登入視窗被關閉了。',
+    'auth/unauthorized-domain': '這個網址尚未授權使用登入。',
+    'auth/invalid-credential': 'Email 或密碼不正確。',
+    'auth/wrong-password': 'Email 或密碼不正確。',
+    'auth/user-not-found': '找不到這個帳號，請先按「註冊新帳號」。',
+    'auth/email-already-in-use': '這個 Email 已經註冊過了，請直接登入。',
+    'auth/weak-password': '密碼至少要 6 個字元。',
+    'auth/invalid-email': 'Email 格式不正確。',
+    'auth/network-request-failed': '網路連線失敗。',
+    'auth/operation-not-supported-in-this-environment': '這個環境不支援 Google 登入，請改用 Email 登入。',
+  })[e.code] || ('登入失敗：' + (e.code || e.message));
+  $('#gIn').onclick = async () => { msg('連線中…'); try { await Cloud.signInGoogle(); await after(); } catch (e) { msg(errText(e)); } };
+  const em = async create => {
+    const email = $('#eMail').value.trim(), pw = $('#ePw').value;
+    if (!email || !pw) return msg('請輸入 Email 和密碼');
+    msg('連線中…');
+    try { await Cloud.signInEmail(email, pw, create); await after(); } catch (e) { msg(errText(e)); }
+  };
+  $('#eIn').onclick = () => em(false);
+  $('#eNew').onclick = () => em(true);
+  $('#cClose').onclick = closeModal;
+}
+
 /* ================= modal ================= */
 function openModal(html) {
   const m = $('#modal');
@@ -1212,4 +1483,5 @@ function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.inne
   await Store.loadAccounts();
   await Banks.loadIndex();
   go('accounts');
+  Cloud.init().then(() => { if (S.view === 'accounts' && !S.session) viewAccounts(); });
 })();
