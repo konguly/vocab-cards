@@ -749,7 +749,7 @@ function renderFront() {
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
   if (Pics.has(entry.w)) Pics.get(entry.w);
-  else if (entry.pg) { const pre = new Image(); pre.src = pictoUrl(entry.pg); }
+  else if (Pics.pg(entry)) { const pre = new Image(); pre.src = pictoUrl(entry.pg); }
   setTimeout(() => Banks.prefetchLex([...(entry.x || '').match(/[A-Za-z]+(?:[’'][A-Za-z]+)?/g) || [], ...(entry.sy || []), ...(entry.an || [])]), 400);
   setTimeout(() => { if (S.session?.cur?.entry === entry && S.session.side === 'A') Speech.say([[entry.w, 'en']]); }, 150);
   $$('.answer [data-g]').forEach(b => b.onclick = () => answer(+b.dataset.g));
@@ -801,7 +801,7 @@ function renderBack() {
       ${S.session.grade === 1 ? '<span class="tag" style="background:#fff3d6;color:#a06a00">再確認一下</span>' : '<span class="tag" style="background:#fbe9e8;color:var(--bad)">再記一次</span>'}
       <div class="back" style="margin-top:10px">
         ${Pics.has(entry.w) ? `<div class="pic photo" aria-hidden="true"><img id="picImg" alt=""></div>`
-          : entry.pg ? `<div class="pic photo" aria-hidden="true"><img id="pgImg" alt="" src="${pictoUrl(entry.pg)}"></div>`
+          : Pics.pg(entry) ? `<div class="pic photo" aria-hidden="true"><img id="pgImg" alt="" src="${pictoUrl(entry.pg)}"></div>`
           : entry.em ? `<div class="pic" aria-hidden="true">${entry.em}</div>` : ''}
         <div class="head"><button class="w" id="sayWord">${esc(entry.w)} <span style="font-size:22px">🔊</span></button>
           <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
@@ -821,6 +821,24 @@ function renderBack() {
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
   $('#next').onclick = () => nextCard();
   if (Pics.has(entry.w)) Pics.get(entry.w).then(d => { const im = $('#picImg'); if (im && d) im.src = d; else if (im) im.parentElement.remove(); });
+  if (IS_ADMIN && $('.back .pic')) {
+    const bad = document.createElement('button');
+    bad.className = 'linkbtn'; bad.style.cssText = 'position:absolute;top:66px;right:0;font-size:12px;color:var(--bad)';
+    bad.textContent = '✕ 圖不對';
+    bad.onclick = async e => {
+      e.stopPropagation();
+      if (!confirm(`隱藏「${entry.w}」這張圖？所有人都不會再看到，這個字會改列入 ChatGPT 畫圖清單。`)) return;
+      try {
+        const { fs } = await Cloud.load();
+        const id = imgId(entry.w);
+        await fs.setDoc(fs.doc(Cloud.db, 'meta', 'imageIndex'), { block: fs.arrayUnion(id), ids: fs.arrayRemove(id) }, { merge: true });
+        Pics.block.add(id); Pics.set.delete(id);
+        try { localStorage.removeItem('picIndex'); } catch (er) {}
+        $('.back .pic')?.remove(); bad.remove(); toast('已隱藏這張圖');
+      } catch (er) { toast('失敗：請用管理者 Google 帳號登入'); }
+    };
+    $('.back').appendChild(bad);
+  }
   const pgi = $('#pgImg');
   if (pgi) pgi.onerror = () => { const box = pgi.parentElement; if (entry.em) { box.className = 'pic'; box.textContent = entry.em; } else box.remove(); };
   const tr = $('#showTr');
@@ -1469,20 +1487,22 @@ const FS_REST = `https://firestore.googleapis.com/v1/projects/${FB_CONFIG.projec
 const pictoUrl = id => `https://static.arasaac.org/pictograms/${id}/${id}_300.png`;
 const imgId = w => w.toLowerCase().replace(/[^a-z0-9-]/g, '_');
 const Pics = {
-  set: new Set(), loaded: false, mem: new Map(),
+  set: new Set(), block: new Set(), loaded: false, mem: new Map(),
+  pg(e) { return e.pg && !this.block.has(imgId(e.w)) ? e.pg : null; },
   // 圖片清單：不需要登入，直接用公開的 REST API 讀
   async loadIndex(force) {
     try {
       const c = JSON.parse(localStorage.getItem('picIndex') || 'null');
-      if (c && !force) { this.set = new Set(c.ids); this.loaded = true; if (Date.now() - c.t < 30 * MIN) return; }
+      if (c && !force) { this.set = new Set(c.ids); this.block = new Set(c.block || []); this.loaded = true; if (Date.now() - c.t < 30 * MIN) return; }
     } catch (e) {}
     try {
       const r = await fetch(`${FS_REST}/meta/imageIndex`);
       if (r.status === 404) { this.set = new Set(); this.loaded = true; return; }
       const j = await r.json();
       const ids = (j.fields?.ids?.arrayValue?.values || []).map(v => v.stringValue);
-      this.set = new Set(ids); this.loaded = true;
-      try { localStorage.setItem('picIndex', JSON.stringify({ t: Date.now(), ids })); } catch (e) {}
+      const block = (j.fields?.block?.arrayValue?.values || []).map(v => v.stringValue);
+      this.set = new Set(ids); this.block = new Set(block); this.loaded = true;
+      try { localStorage.setItem('picIndex', JSON.stringify({ t: Date.now(), ids, block })); } catch (e) {}
     } catch (e) { /* offline */ }
   },
   has(w) { return this.set.has(imgId(w)); },
@@ -1523,7 +1543,7 @@ async function nextImgWords(n, bankId) {
       if (seen.has(k) || Pics.has(w) || skip.has(k)) continue;
       seen.add(k);
       const e = await Banks.entryIn(b, w);
-      if (!e || e.em || e.pg) continue;
+      if (!e || e.em || Pics.pg(e)) continue;
       const poses = (e.p || '').replace(/\./g, '').split('/').filter(Boolean);
       if (!poses.length || poses.some(p => FUNC_POS.has(p)) || GRAMMAR_WORDS.has(e.w.toLowerCase())) continue;
       out.push(e);
