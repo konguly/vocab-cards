@@ -166,3 +166,6 @@ button.word:active { background: var(--primary-soft); }
 .chip.syn { background: var(--primary-soft); color: var(--primary); }
 .chip.ant { background: #fbe9e8; color: var(--bad); }
 .chip.on { outline: 2px solid #f2c94c; }
+
+.back { position: relative; }
+.pic { position: absolute; top: -34px; right: 0; font-size: 64px; line-height: 1; filter: drop-shadow(0 3px 6px rgba(0,0,0,.12)); pointer-events: none; }

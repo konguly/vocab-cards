@@ -795,6 +795,7 @@ function renderBack() {
     <div class="flash">
       ${S.session.grade === 1 ? '<span class="tag" style="background:#fff3d6;color:#a06a00">再確認一下</span>' : '<span class="tag" style="background:#fbe9e8;color:var(--bad)">再記一次</span>'}
       <div class="back" style="margin-top:10px">
+        ${entry.em ? `<div class="pic" aria-hidden="true">${entry.em}</div>` : ''}
         <div class="head"><button class="w" id="sayWord">${esc(entry.w)} <span style="font-size:22px">🔊</span></button>
           <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
         <div class="blk"><div class="lab">中文解釋</div><div class="zh">${zhParts || '—'}</div></div>
