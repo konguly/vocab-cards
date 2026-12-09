@@ -439,6 +439,7 @@ async function go(view, arg) {
 /* ================= views: accounts ================= */
 async function viewAccounts() {
   S.profile = null;
+  await checkAdmin().catch(() => {});
   const accs = Store.accounts;
   const list = await Promise.all(accs.map(async a => {
     const p = await new Profile(a).load();
@@ -461,10 +462,12 @@ async function viewAccounts() {
       </div>`).join('')}
     <button class="btn block" id="addAcc" style="margin-top:6px">＋ 新增帳號</button>
     <button class="btn secondary block" id="cloudBtn" style="margin-top:10px">${cloudLabel()}</button>
+    ${IS_ADMIN ? `<button class="btn secondary block" id="imgTool" style="margin-top:10px">🎨 單字圖片工具</button>` : ''}
     <div class="foot">未登入時，資料只存在這台裝置的瀏覽器裡；登入後會自動同步到雲端。<br>
       <a href="#" id="about">關於與資料來源</a></div>`;
   $('#addAcc').onclick = () => editAccount();
   $('#cloudBtn').onclick = () => cloudDialog();
+  if ($('#imgTool')) $('#imgTool').onclick = () => { stopTimer(); viewImgTool(); };
   $('#mBanks').onclick = () => go('banks');
   $('#mVoice').onclick = () => voiceSettings();
   $('#about').onclick = e => { e.preventDefault(); showAbout(); };
@@ -745,6 +748,8 @@ function renderFront() {
       </div>
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]);
+  if (Pics.has(entry.w)) Pics.get(entry.w);
+  else if (entry.pg) { const pre = new Image(); pre.src = pictoUrl(entry.pg); }
   setTimeout(() => Banks.prefetchLex([...(entry.x || '').match(/[A-Za-z]+(?:[’'][A-Za-z]+)?/g) || [], ...(entry.sy || []), ...(entry.an || [])]), 400);
   setTimeout(() => { if (S.session?.cur?.entry === entry && S.session.side === 'A') Speech.say([[entry.w, 'en']]); }, 150);
   $$('.answer [data-g]').forEach(b => b.onclick = () => answer(+b.dataset.g));
@@ -795,7 +800,9 @@ function renderBack() {
     <div class="flash">
       ${S.session.grade === 1 ? '<span class="tag" style="background:#fff3d6;color:#a06a00">再確認一下</span>' : '<span class="tag" style="background:#fbe9e8;color:var(--bad)">再記一次</span>'}
       <div class="back" style="margin-top:10px">
-        ${entry.em ? `<div class="pic" aria-hidden="true">${entry.em}</div>` : ''}
+        ${Pics.has(entry.w) ? `<div class="pic photo" aria-hidden="true"><img id="picImg" alt=""></div>`
+          : entry.pg ? `<div class="pic photo" aria-hidden="true"><img id="pgImg" alt="" src="${pictoUrl(entry.pg)}"></div>`
+          : entry.em ? `<div class="pic" aria-hidden="true">${entry.em}</div>` : ''}
         <div class="head"><button class="w" id="sayWord">${esc(entry.w)} <span style="font-size:22px">🔊</span></button>
           <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
         <div class="blk"><div class="lab">中文解釋</div><div class="zh">${zhParts || '—'}</div></div>
@@ -813,6 +820,9 @@ function renderBack() {
     </div>`;
   $('#sayWord').onclick = () => Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
   $('#next').onclick = () => nextCard();
+  if (Pics.has(entry.w)) Pics.get(entry.w).then(d => { const im = $('#picImg'); if (im && d) im.src = d; else if (im) im.parentElement.remove(); });
+  const pgi = $('#pgImg');
+  if (pgi) pgi.onerror = () => { const box = pgi.parentElement; if (entry.em) { box.className = 'pic'; box.textContent = entry.em; } else box.remove(); };
   const tr = $('#showTr');
   if (tr) tr.onclick = e => { e.stopPropagation(); $('#tr').classList.toggle('hidden'); tr.textContent = $('#tr').classList.contains('hidden') ? '顯示例句翻譯' : '隱藏例句翻譯'; };
   $$('#ex .tk, .synant .chip').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
@@ -1129,7 +1139,7 @@ function showAbout() {
     <p><b>四個按鈕</b>（按鈕下方會顯示下次多久後出現）：<br>✕ 不會：翻到背面，5 秒後重來；已熟記的字則 10 分鐘後重學，之後從 1 天接回去，倍數 −0.2。<br>△ 模糊：翻到背面，留在同一關；熟記後間隔 ×1.2，倍數 −0.15。<br>✓ 會：前進一關；新字從 2 分鐘開始。<br>★ 簡單：跳兩關，新字直接排到 6 天後；倍數 +0.15。<br>1 天以上的間隔會隨機加減 5%，避免同一天擠太多字。</p>
     <p><b>每天三個時段</b>（早上 4–11 點、中午 11–17 點、晚上 17–凌晨 4 點），每個時段可學一次，預設 20 分鐘。</p>
     <p><b>資料存放</b>：帳號與學習紀錄存在這台裝置的瀏覽器裡；登入雲端同步後，也會同步到雲端（Firebase），換裝置登入同一個帳號即可接著學。未登入時清除瀏覽器資料會一併刪除。</p>
-    <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>
+    <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）；圖示：系統 emoji，以及 ARASAAC 象形圖（作者 Sergio Palao，來源 ARASAAC https://arasaac.org，擁有者西班牙亞拉岡自治區政府，授權 CC BY-NC-SA 4.0）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>
     </div>
     <button class="btn block" id="ok">好</button>`);
   $('#ok').onclick = closeModal;
@@ -1443,6 +1453,192 @@ function cloudDialog() {
   $('#cClose').onclick = closeModal;
 }
 
+/* ================= word pictures (drawn with ChatGPT, stored in Firestore) ================= */
+// 管理者帳號只存 SHA-256 雜湊，不把 Email 明文放在公開程式裡（真正的權限由 Firestore 規則把關）
+const ADMIN_HASH = '350fdc9394728b7cd69f416c11ed5f8f25ea7f80810640134c45ee54b1f1f6de';
+let IS_ADMIN = false;
+async function checkAdmin() {
+  IS_ADMIN = false;
+  const em = Cloud.user && Cloud.user.email;
+  if (!em || !crypto.subtle) return false;
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(em.toLowerCase()));
+  IS_ADMIN = [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') === ADMIN_HASH;
+  return IS_ADMIN;
+}
+const FS_REST = `https://firestore.googleapis.com/v1/projects/${FB_CONFIG.projectId}/databases/(default)/documents`;
+const pictoUrl = id => `https://static.arasaac.org/pictograms/${id}/${id}_300.png`;
+const imgId = w => w.toLowerCase().replace(/[^a-z0-9-]/g, '_');
+const Pics = {
+  set: new Set(), loaded: false, mem: new Map(),
+  // 圖片清單：不需要登入，直接用公開的 REST API 讀
+  async loadIndex(force) {
+    try {
+      const c = JSON.parse(localStorage.getItem('picIndex') || 'null');
+      if (c && !force) { this.set = new Set(c.ids); this.loaded = true; if (Date.now() - c.t < 30 * MIN) return; }
+    } catch (e) {}
+    try {
+      const r = await fetch(`${FS_REST}/meta/imageIndex`);
+      if (r.status === 404) { this.set = new Set(); this.loaded = true; return; }
+      const j = await r.json();
+      const ids = (j.fields?.ids?.arrayValue?.values || []).map(v => v.stringValue);
+      this.set = new Set(ids); this.loaded = true;
+      try { localStorage.setItem('picIndex', JSON.stringify({ t: Date.now(), ids })); } catch (e) {}
+    } catch (e) { /* offline */ }
+  },
+  has(w) { return this.set.has(imgId(w)); },
+  async get(w) {
+    const id = imgId(w);
+    if (this.mem.has(id)) return this.mem.get(id);
+    const p = (async () => {
+      const cached = await DB.get('img:' + id);
+      if (cached) return cached;
+      const r = await fetch(`${FS_REST}/images/${encodeURIComponent(id)}`);
+      if (!r.ok) return null;
+      const j = await r.json();
+      const d = j.fields?.d?.stringValue || null;
+      if (d) await DB.set('img:' + id, d);
+      return d;
+    })().catch(() => null);
+    this.mem.set(id, p);
+    const v = await p;
+    if (!v) this.mem.delete(id);
+    return v;
+  },
+};
+
+/* ---------- 圖片工具（只有管理者看得到） ---------- */
+const FUNC_POS = new Set(['prep', 'det', 'pron', 'conj', 'aux', 'art', 'int', 'num']);
+const GRAMMAR_WORDS = new Set('be is am are was were been being have has had having do does did done can could will would shall should may might must ought not no yes ok okay mr mrs ms dr etc also too very so just only even then than there here now ever never always often sometimes usually really quite rather much many more most less least such same other another else own'.split(' '));
+const IMG_BANK_ORDER = ['a1', 'a2b1', 'b1b2', 'adv'];
+function imgSkips() { try { return new Set(JSON.parse(localStorage.getItem('imgSkip') || '[]')); } catch (e) { return new Set(); } }
+function addImgSkip(w) { const s = imgSkips(); s.add(imgId(w)); try { localStorage.setItem('imgSkip', JSON.stringify([...s])); } catch (e) {} }
+async function nextImgWords(n, bankId) {
+  const out = [], skip = imgSkips(), seen = new Set();
+  const order = bankId ? [bankId] : IMG_BANK_ORDER;
+  for (const id of order) {
+    const b = await Banks.get(id).catch(() => null);
+    if (!b) continue;
+    for (const w of b.words) {
+      const k = imgId(w);
+      if (seen.has(k) || Pics.has(w) || skip.has(k)) continue;
+      seen.add(k);
+      const e = await Banks.entryIn(b, w);
+      if (!e || e.em || e.pg) continue;
+      const poses = (e.p || '').replace(/\./g, '').split('/').filter(Boolean);
+      if (!poses.length || poses.some(p => FUNC_POS.has(p)) || GRAMMAR_WORDS.has(e.w.toLowerCase())) continue;
+      out.push(e);
+      if (out.length >= n) return out;
+    }
+  }
+  return out;
+}
+function imgPrompt(words, grid) {
+  const n = grid * grid;
+  const lines = words.map((e, i) => {
+    const zh = String(e.z || '').replace(/\b[a-z]+\.\s*/g, '').split(/[；;、]/)[0];
+    return `${i + 1}. ${e.w}（${zh}）${e.x ? `— 可畫成：${e.x}` : ''}`;
+  });
+  return `請畫一張正方形圖片：${grid}×${grid} 共 ${n} 格大小相同的方格，格子之間用細白線分隔，格子要排得整整齊齊。
+風格：給小朋友看的簡單、色彩明亮的扁平插畫，背景乾淨。圖片裡完全不要出現任何文字、字母或數字。
+每一格畫出一個英文單字的意思，讓小朋友一看就能聯想到這個字（由左到右、由上到下排列）：
+${lines.join('\n')}`;
+}
+let IT = { grid: 3, words: [], tiles: [], bank: '' };
+async function viewImgTool() {
+  S.view = 'imgtool';
+  if (!(await checkAdmin())) { toast('只有管理者可以使用'); return go('accounts'); }
+  await Pics.loadIndex(true);
+  app().innerHTML = `
+    <div class="topbar"><button class="iconbtn" id="back" aria-label="返回">‹</button><h2>🎨 單字圖片工具</h2></div>
+    <div class="card small muted">已有圖片：<b>${Pics.set.size}</b> 個字。步驟：① 複製提示詞貼到 ChatGPT ② 下載 ChatGPT 畫好的圖 ③ 在下面選擇那張圖 ④ 確認切好的格子後按「上傳」。</div>
+    <div class="card">
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <label class="small">每張圖 <select id="itGrid"><option value="3" ${IT.grid === 3 ? 'selected' : ''}>3×3（9 個字）</option><option value="2" ${IT.grid === 2 ? 'selected' : ''}>2×2（4 個字）</option></select></label>
+        <label class="small">單字庫 <select id="itBank"><option value="">依序（入門→高中）</option>${Banks.index.map(b => `<option value="${b.id}" ${IT.bank === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+      </div>
+      <div id="itWords" class="small" style="margin:10px 0">載入中…</div>
+      <textarea id="itPrompt" rows="9" style="width:100%;font-size:13px;border:1px solid var(--line);border-radius:12px;padding:10px" readonly></textarea>
+      <button class="btn block" id="itCopy" style="margin-top:8px">① 複製提示詞</button>
+    </div>
+    <div class="card">
+      <button class="btn secondary block" id="itPick">③ 選擇 ChatGPT 畫好的圖</button>
+      <div id="itTiles" style="display:grid;gap:8px;margin-top:12px"></div>
+      <button class="btn block hidden" id="itSave" style="margin-top:12px">④ 上傳勾選的圖片</button>
+      <div class="small" id="itMsg" style="margin-top:8px"></div>
+    </div>`;
+  $('#back').onclick = () => go('accounts');
+  $('#itGrid').onchange = () => { IT.grid = +$('#itGrid').value; refreshImgWords(); };
+  $('#itBank').onchange = () => { IT.bank = $('#itBank').value; refreshImgWords(); };
+  $('#itCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('#itPrompt').value); toast('已複製，請貼到 ChatGPT'); }
+    catch (e) { $('#itPrompt').select(); toast('請手動全選複製'); }
+  };
+  $('#itPick').onclick = () => pickFile('image/*', sliceImage);
+  $('#itSave').onclick = saveTiles;
+  refreshImgWords();
+}
+async function refreshImgWords() {
+  const n = IT.grid * IT.grid;
+  $('#itWords').textContent = '載入中…';
+  IT.words = await nextImgWords(n, IT.bank);
+  IT.tiles = []; $('#itTiles').innerHTML = ''; $('#itSave').classList.add('hidden');
+  if (!IT.words.length) { $('#itWords').textContent = '這個範圍的字都已經有圖了 🎉'; $('#itPrompt').value = ''; return; }
+  $('#itWords').innerHTML = '本次的字（不適合畫圖的字可按 ✕ 換掉）：<br>' + IT.words.map((e, i) =>
+    `<span class="chip syn" style="display:inline-flex;gap:4px;margin:3px 2px">${i + 1}. ${esc(e.w)} <button data-skip="${esc(e.w)}" aria-label="換掉" style="color:var(--bad)">✕</button></span>`).join('');
+  $$('[data-skip]').forEach(b => b.onclick = () => { addImgSkip(b.dataset.skip); refreshImgWords(); });
+  $('#itPrompt').value = imgPrompt(IT.words, IT.grid);
+}
+function loadImage(file) {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = u; });
+}
+async function sliceImage(file) {
+  const im = await loadImage(file);
+  const g = IT.grid, W = im.naturalWidth, H = im.naturalHeight;
+  const cw = W / g, ch = H / g, inset = 0.04;
+  IT.tiles = [];
+  for (let r = 0; r < g; r++) for (let c = 0; c < g; c++) {
+    const i = r * g + c;
+    if (i >= IT.words.length) continue;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
+    const sx = c * cw + cw * inset, sy = r * ch + ch * inset, sw = cw * (1 - 2 * inset), sh = ch * (1 - 2 * inset);
+    const side = Math.min(sw, sh);
+    ctx.drawImage(im, sx + (sw - side) / 2, sy + (sh - side) / 2, side, side, 0, 0, 256, 256);
+    let d = cv.toDataURL('image/webp', 0.75);
+    if (!d.startsWith('data:image/webp')) d = cv.toDataURL('image/jpeg', 0.78);
+    IT.tiles.push({ w: IT.words[i].w, d, keep: true });
+  }
+  $('#itTiles').style.gridTemplateColumns = `repeat(${g}, 1fr)`;
+  $('#itTiles').innerHTML = IT.tiles.map((t, i) => `<label style="text-align:center;font-size:13px">
+      <img src="${t.d}" style="width:100%;border-radius:10px;display:block;border:1px solid var(--line)">
+      <input type="checkbox" data-k="${i}" checked> ${esc(t.w)}</label>`).join('');
+  $$('[data-k]').forEach(cb => cb.onchange = () => { IT.tiles[+cb.dataset.k].keep = cb.checked; });
+  $('#itSave').classList.remove('hidden');
+  $('#itMsg').textContent = '請確認每格圖片和單字對得上，不對的取消勾選。';
+}
+async function saveTiles() {
+  const keep = IT.tiles.filter(t => t.keep);
+  if (!keep.length) return toast('沒有勾選任何圖片');
+  $('#itSave').disabled = true; $('#itMsg').textContent = '上傳中…';
+  try {
+    const { fs } = await Cloud.load();
+    for (const t of keep) {
+      await fs.setDoc(fs.doc(Cloud.db, 'images', imgId(t.w)), { w: t.w, d: t.d, t: Date.now() });
+      await DB.set('img:' + imgId(t.w), t.d);
+    }
+    await fs.setDoc(fs.doc(Cloud.db, 'meta', 'imageIndex'), { ids: fs.arrayUnion(...keep.map(t => imgId(t.w))) }, { merge: true });
+    keep.forEach(t => Pics.set.add(imgId(t.w)));
+    try { localStorage.removeItem('picIndex'); } catch (e) {}
+    toast(`已上傳 ${keep.length} 張圖片`);
+    viewImgTool();
+  } catch (e) {
+    console.error(e);
+    $('#itSave').disabled = false;
+    $('#itMsg').innerHTML = `<span style="color:var(--bad)">上傳失敗：${esc(e.code || e.message)}。請確認是用管理者的 Google 帳號登入。</span>`;
+  }
+}
+
 /* ================= modal ================= */
 function openModal(html) {
   const m = $('#modal');
@@ -1470,5 +1666,6 @@ function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.inne
   await Store.loadAccounts();
   await Banks.loadIndex();
   go('accounts');
+  Pics.loadIndex();
   Cloud.init().then(() => { if (S.view === 'accounts' && !S.session) viewAccounts(); });
 })();

@@ -3,6 +3,7 @@ Usage: python3 split_data.py <build_data_dir> <repo_data_dir>"""
 import json, os, sys, shutil
 SRC, DST = sys.argv[1], sys.argv[2]
 CH = 150
+PICTO = json.load(open(os.path.join(os.path.dirname(__file__), 'arasaac.json')))
 EMOJI = json.load(open(os.path.join(os.path.dirname(__file__), 'emoji.json')))
 idx = json.load(open(f'{SRC}/banks.json'))
 for b in idx:
@@ -17,6 +18,7 @@ for b in idx:
         for w in chunk:
             e = EMOJI.get(w['w']) or EMOJI.get(w['w'].lower())
             if e: w['em'] = e
+            if w['w'] in PICTO: w['pg'] = PICTO[w['w']]
         json.dump({'words': chunk}, open(f"{DST}/{b['id']}/c{i // CH}.json", 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     json.dump({'id': b['id'], 'chunk': CH, 'words': [w['w'] for w in words]},
               open(f"{DST}/{b['id']}/index.json", 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))

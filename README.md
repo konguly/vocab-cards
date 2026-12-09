@@ -54,6 +54,8 @@
 - ECDICT（skywind3000，MIT License）：中文解釋、音標、詞形變化。
 - WordNet 3.0（Princeton University）：英文解釋、部分例句。
 - Tatoeba（CC BY 2.0 FR）：例句與例句翻譯。
+- ARASAAC 象形圖（約 3,400 字）：作者 Sergio Palao，來源 ARASAAC（https://arasaac.org），擁有者西班牙亞拉岡自治區政府，授權 CC BY-NC-SA 4.0。對應表在 `tools/arasaac.json`。
+- 其餘具體名詞用系統 emoji（`tools/emoji.json`）；仍沒有圖的字，可由管理者用「🎨 單字圖片工具」以 ChatGPT 畫好後上傳到 Firestore。
 - 約 2,000 句例句和少數解釋為另行撰寫（`tools/examples/`、`tools/overrides.tsv`）。
 
 中英文解釋多為自動整理，可能有不夠精準的地方。若要修正，可在 `tools/overrides.tsv` 加一行 `單字<TAB>z<TAB>中文`（e＝英文解釋，x＝例句），再執行 `tools/build_data.py` 重新產生 `data/`（腳本裡的原始資料路徑需依你的電腦調整）。

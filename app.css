@@ -169,3 +169,6 @@ button.word:active { background: var(--primary-soft); }
 
 .back { position: relative; }
 .pic { position: absolute; top: -34px; right: 0; font-size: 64px; line-height: 1; filter: drop-shadow(0 3px 6px rgba(0,0,0,.12)); pointer-events: none; }
+.pic.photo { top: -30px; }
+.pic.photo img { width: 96px; height: 96px; border-radius: 16px; object-fit: cover; display: block; box-shadow: 0 2px 8px rgba(0,0,0,.15); background: #f1efe9; }
+.back:has(.pic) .head { padding-right: 104px; }
