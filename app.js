@@ -514,7 +514,6 @@ function editAccount(a) {
     <label class="field"><span>名字</span><input id="fName" maxlength="20" value="${esc(a.name)}" placeholder="例如：小明"></label>
     <div class="field"><span>顏色</span><div class="colors">${COLORS.map(c => `<button data-c="${c}" style="background:${c}" class="${c === a.color ? 'sel' : ''}" aria-label="顏色"></button>`).join('')}</div></div>
     <label class="field"><span>每日新字上限</span><select id="fNew">${[5, 10, 15, 20, 30, 40, 50].map(n => `<option ${n == a.newPerDay ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label class="field"><span>每次學習時間（分鐘）</span><select id="fMin">${[10, 15, 20, 25, 30].map(n => `<option ${n == a.minutes ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label class="field"><span>4 位數密碼（可留空）</span><input id="fPin" inputmode="numeric" maxlength="4" value="${esc(a.pin || '')}" placeholder="不設密碼"></label>
     <button class="btn block" id="fSave">儲存</button>
     ${isNew ? '' : `<button class="btn danger block" id="fDel" style="margin-top:10px">刪除帳號</button>`}
@@ -526,7 +525,7 @@ function editAccount(a) {
     const pin = $('#fPin').value.trim();
     if (!name) return toast('請輸入名字');
     if (pin && !/^\d{4}$/.test(pin)) return toast('密碼要是 4 位數字');
-    Object.assign(a, { name, pin, newPerDay: +$('#fNew').value, minutes: +$('#fMin').value, updated: Date.now() });
+    Object.assign(a, { name, pin, newPerDay: +$('#fNew').value, updated: Date.now() });
     const i = Store.accounts.findIndex(x => x.id === a.id);
     if (i >= 0) Store.accounts[i] = a; else Store.accounts.push(a);
     await Store.saveAccounts();
@@ -560,9 +559,6 @@ async function viewHome() {
   }
   const P = S.profile, a = P.acc;
   const c = P.counts();
-  const slot = currentSlot();
-  const used = P.slotUsed(slot), lim = P.limitSec();
-  const left = Math.max(0, lim - used);
   const t = P.today();
   const banks = Banks.all();
   if (!banks.find(b => b.id === a.bank)) a.bank = banks[0]?.id;
@@ -573,19 +569,7 @@ async function viewHome() {
       <h2>${esc(a.name)}</h2>
       <button class="iconbtn" id="settings" aria-label="設定">⚙️</button>
     </div>
-    <div class="card">
-      <div class="slots">${SLOTS.map(s => {
-        const u = P.sess[`${dayKey()}|${s.k}`] || 0;
-        const done = u >= lim;
-        return `<div class="slot ${s === slot ? 'now' : ''} ${done ? 'done' : ''}"><b>${s.name}</b>${done ? '已完成' : u ? `剩 ${fmtClock(lim - u)}` : `${String(s.from % 24).padStart(2, '0')}–${String(s.to % 24).padStart(2, '0')} 點`}</div>`;
-      }).join('')}</div>
-      <div style="margin-top:14px">
-        ${left > 0
-          ? `<button class="btn block" id="start" style="min-height:58px;font-size:19px">${used ? '繼續' : '開始'}${slot.name}的學習（${fmtClock(left)}）</button>`
-          : `<button class="btn block" disabled style="min-height:58px">${slot.name}的 ${a.minutes || 20} 分鐘已用完</button>
-             <div class="small muted" style="text-align:center;margin-top:8px">下一個時段再來吧！</div>`}
-      </div>
-    </div>
+    <button class="btn block" id="start" style="min-height:58px;font-size:19px;margin-bottom:14px">開始學習</button>
     <div class="card stats">
       <div class="stat"><b>${c.dueNow}</b><span>待複習</span></div>
       <div class="stat"><b>${Math.max(0, P.newCap() - t.nw)}</b><span>今日可學新字</span></div>
@@ -622,49 +606,26 @@ function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } 
 
 async function viewStudy() {
   const P = S.profile;
-  const slot = currentSlot();
-  const key = P.slotKey(slot);
-  if (P.slotUsed(slot) >= P.limitSec()) return go('home');
-  S.session = { slot, key, cur: null, side: 'A', last: null, timeUp: false, stats: { r: 0, c: 0, nw: 0 }, startUsed: P.slotUsed(slot), newPtr: 0 };
+  S.session = { cur: null, side: 'A', last: null, stats: { r: 0, c: 0, nw: 0 }, secs: 0, newPtr: 0 };
   app().innerHTML = `
     <div class="topbar" style="margin-bottom:8px">
       <button class="iconbtn" id="quit" aria-label="結束">✕</button>
-      <div class="timer grow" style="margin:0">
-        <div class="timerbar"><i id="tbar" style="width:100%"></i></div>
-        <span class="time" id="ttime">--:--</span>
-      </div>
+      <h2 style="font-size:17px">${esc(P.acc.name)}</h2>
     </div>
     <div class="queueinfo" id="qinfo"></div>
     <div class="study" id="stage"></div>`;
   $('#quit').onclick = () => finishSession(true);
-  updateTimerUI();
   timerId = setInterval(tick, 1000);
   await nextCard();
 }
 function tick() {
+  // 只記錄學習時間（給學習進度頁用），不再限制時間
   const P = S.profile, ss = S.session;
-  if (!ss || document.visibilityState !== 'visible' || ss.paused) return;
-  // slot changed while studying (e.g. 10:59 → 11:00): keep counting on the slot the session started in
-  P.sess[ss.key] = (P.sess[ss.key] || 0) + 1;
+  if (!ss || document.visibilityState !== 'visible') return;
+  ss.secs++;
   P.today().sec = (P.today().sec || 0) + 1;
-  if (P.sess[ss.key] % 5 === 0) { P.saveSess(); P.saveLog(); }
-  if (P.sess[ss.key] >= P.limitSec() && !ss.timeUp) {
-    ss.timeUp = true;
-    P.saveSess(); P.saveLog();
-    toast('⏰ 時間到！答完這張就結束', 3000);
-    if (ss.side === 'W') finishSession();
-  }
-  updateTimerUI();
+  if (ss.secs % 10 === 0) P.saveLog();
   if (ss.side === 'W') updateWaiting();
-}
-function updateTimerUI() {
-  const P = S.profile, ss = S.session;
-  if (!ss) return;
-  const lim = P.limitSec(), used = P.sess[ss.key] || 0;
-  const left = Math.max(0, lim - used);
-  const bar = $('#tbar'), tt = $('#ttime');
-  if (bar) bar.style.width = (left / lim * 100) + '%';
-  if (tt) tt.textContent = fmtClock(left);
 }
 function updateQueueInfo() {
   const P = S.profile, el = $('#qinfo');
@@ -686,7 +647,6 @@ async function pickNew() {
 async function nextCard() {
   const P = S.profile, ss = S.session;
   closePopup();
-  if (ss.timeUp) return finishSession();
   ss.busy = true;
   // 下載資料超過 0.3 秒就顯示「載入中」
   const loadTimer = setTimeout(() => {
@@ -929,8 +889,7 @@ function updateWaiting() {
   if (!nx) { msg.textContent = '目前沒有要複習的字。'; cnt.textContent = ''; return; }
   const ms = nx[1].d - Date.now();
   if (ms <= 0) return nextCard();
-  const leftSec = S.profile.limitSec() - (S.profile.sess[ss.key] || 0);
-  if (ms / 1000 > leftSec) {
+  if (ms > 10 * MIN) {
     msg.innerHTML = `今日新字已達上限，<br>下一張複習卡要 ${fmtDur(ms)} 後才到期。`;
     cnt.textContent = '';
   } else {
@@ -947,10 +906,10 @@ function finishSession(manual) {
   Cloud.sync(true);
   const st = ss.stats;
   const rate = st.r ? Math.round(st.c / st.r * 100) : 0;
-  const mins = Math.round(((P.sess[ss.key] || 0) - ss.startUsed) / 60);
+  const mins = Math.max(1, Math.round(ss.secs / 60));
   S.session = null;
   app().innerHTML = `
-    <div class="topbar"><h2>${manual ? '本次學習結束' : '⏰ 時間到！'}</h2></div>
+    <div class="topbar"><h2>本次學習結束</h2></div>
     <div class="card" style="text-align:center">
       <div style="font-size:54px">${rate >= 80 ? '🌟' : rate >= 50 ? '👍' : '💪'}</div>
       <div class="stats" style="margin-top:10px">
@@ -999,7 +958,6 @@ async function viewProgress() {
   const totalR = Object.values(P.log).reduce((s, d) => s + d.r, 0);
   const totalC = Object.values(P.log).reduce((s, d) => s + d.c, 0);
   const totalSec = Object.values(P.log).reduce((s, d) => s + (d.sec || 0), 0);
-  const lim = P.limitSec();
   app().innerHTML = `
     <div class="topbar">
       <button class="iconbtn" id="back" aria-label="返回">‹</button>
@@ -1016,7 +974,7 @@ async function viewProgress() {
       <div class="kv"><span>學習中（未滿 6 天）</span><b>${c.learning}</b></div>
       <div class="kv"><span>累計答題 / 答對率</span><b>${totalR} / ${totalR ? Math.round(totalC / totalR * 100) : 0}%</b></div>
       <div class="kv"><span>累計學習時間</span><b>${Math.round(totalSec / 60)} 分鐘</b></div>
-      <div class="kv"><span>今天的時段</span><b>${SLOTS.map(s => `${s.name}${(P.sess[`${dayKey()}|${s.k}`] || 0) >= lim ? '✓' : '·'}`).join(' ')}</b></div>
+      <div class="kv"><span>今天學習時間</span><b>${Math.round((P.today().sec || 0) / 60)} 分鐘</b></div>
     </div>
     <div class="section-title">最近 14 天答題數</div>
     <div class="card"><div class="chart">${days.map(x => `<div class="col"><em>${x.d.r || ''}</em><i style="height:${x.d.r / maxR * 85}%"></i><span>${+x.k.slice(8)}</span></div>`).join('')}</div></div>
@@ -1155,7 +1113,6 @@ function showAbout() {
     <div class="small" style="line-height:1.7">
     <p><b>複習關卡</b>：5 秒 → 25 秒 → 2 分 → 10 分 → 1 小時 → 5 小時 → 1 天 → 6 天，之後每次乘上這個字自己的倍數（起始 2.5，例如 15 天、38 天、95 天）。</p>
     <p><b>四個按鈕</b>（按鈕下方會顯示下次多久後出現）：<br>✕ 不會：翻到背面，5 秒後重來；已熟記的字則 10 分鐘後重學，之後從 1 天接回去，倍數 −0.2。<br>△ 模糊：翻到背面，留在同一關；熟記後間隔 ×1.2，倍數 −0.15。<br>✓ 會：前進一關；新字從 2 分鐘開始。<br>★ 簡單：跳兩關，新字直接排到 6 天後；倍數 +0.15。<br>1 天以上的間隔會隨機加減 5%，避免同一天擠太多字。</p>
-    <p><b>每天三個時段</b>（早上 4–11 點、中午 11–17 點、晚上 17–凌晨 4 點），每個時段可學一次，預設 20 分鐘。</p>
     <p><b>資料存放</b>：帳號與學習紀錄存在這台裝置的瀏覽器裡；登入雲端同步後，也會同步到雲端（Firebase），換裝置登入同一個帳號即可接著學。未登入時清除瀏覽器資料會一併刪除。</p>
     <p><b>資料來源</b>：CEFR-J Wordlist（東京外國語大學投野由紀夫研究室）；大考中心《高中英文參考詞彙表》（非營利使用）；Coxhead Academic Word List；ECDICT（MIT 授權）；WordNet 3.0（Princeton）；Tatoeba 例句（CC BY 2.0 FR）；圖示：系統 emoji，以及 ARASAAC 象形圖（作者 Sergio Palao，來源 ARASAAC https://arasaac.org，擁有者西班牙亞拉岡自治區政府，授權 CC BY-NC-SA 4.0）。部分中英文解釋與例句為自動整理或另行撰寫，可能有疏漏。</p>
     </div>
