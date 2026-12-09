@@ -462,7 +462,7 @@ async function viewAccounts() {
     <button class="btn block" id="addAcc" style="margin-top:6px">＋ 新增帳號</button>
     <button class="btn secondary block" id="cloudBtn" style="margin-top:10px">${cloudLabel()}</button>
     <div class="foot">未登入時，資料只存在這台裝置的瀏覽器裡；登入後會自動同步到雲端。<br>
-      <a href="#" id="about">關於與資料來源</a></div>`;
+      <a href="#" id="about">關於與資料來源</a> · <a href="kbtest.html">鍵盤測試</a></div>`;
   $('#addAcc').onclick = () => editAccount();
   $('#cloudBtn').onclick = () => cloudDialog();
   $('#mBanks').onclick = () => go('banks');

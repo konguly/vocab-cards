@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鍵盤測試</title>
+<style>
+  body { font-family: -apple-system, sans-serif; margin: 0; padding: 16px; background: #f5f3ee; }
+  h3 { margin: 18px 0 6px; font-size: 16px; }
+  input, textarea { font-size: 16px; width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ccc; border-radius: 10px; }
+  .fixed { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; padding: 12px 16px 28px; box-shadow: 0 -4px 12px rgba(0,0,0,.15); }
+  .scroll { max-height: 40vh; overflow: auto; }
+  .tm { touch-action: manipulation; }
+  button { font-size: 16px; padding: 10px 14px; border-radius: 10px; border: 0; background: #2f6f5e; color: #fff; margin-top: 8px; }
+  a { color: #2f6f5e; }
+</style>
+</head>
+<body>
+<p><a href="./">← 回單字記憶卡</a></p>
+<p>請逐一點每個輸入框，記下哪幾個<b>會</b>跳出鍵盤（例如：1、2、5）。</p>
+
+<h3>1. 最簡單的輸入框</h3>
+<input placeholder="1">
+
+<h3>2. Email 輸入框</h3>
+<input type="email" placeholder="2 you@example.com">
+
+<h3>3. 密碼輸入框</h3>
+<input type="password" placeholder="3 密碼">
+
+<h3>4. 多行文字框</h3>
+<textarea rows="2" placeholder="4"></textarea>
+
+<h3>5. touch-action 區塊裡的輸入框</h3>
+<div class="tm"><input placeholder="5"></div>
+
+<h3>6. 自動聚焦（按下按鈕後自動移到輸入框）</h3>
+<input id="i6" placeholder="6"><br>
+<button onclick="document.getElementById('i6').focus()">按我測試 6</button>
+
+<h3>7–8. 底部浮動視窗</h3>
+<button onclick="document.getElementById('sheet').style.display='block'">打開浮動視窗</button>
+
+<div id="sheet" class="fixed" style="display:none">
+  <div class="scroll">
+    <b>7. 浮動視窗（可捲動）裡的輸入框</b>
+    <input placeholder="7">
+  </div>
+  <b>8. 浮動視窗裡的輸入框</b>
+  <input placeholder="8">
+  <button onclick="document.getElementById('sheet').style.display='none'">關閉</button>
+</div>
+
+<p style="margin-top:24px;font-size:13px;color:#666" id="env"></p>
+<script>
+  document.getElementById('env').textContent =
+    'standalone=' + (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches) +
+    ' · ' + navigator.userAgent;
+</script>
+</body>
+</html>
