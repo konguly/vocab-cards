@@ -362,6 +362,15 @@ async function lookupOnline(word) {
 }
 
 /* ================= account data ================= */
+const LOG_FIELDS = ['r', 'c', 'nw', 'sec', 'extra'];
+// 修復舊版同步留下的壞紀錄：答對數遺失的日子標記 cu=1（答對率計算時略過那天）
+function fixLog(log) {
+  for (const d of Object.values(log)) {
+    if (!Number.isFinite(d.c) && (d.r || 0) > 0) d.cu = 1;
+    for (const f of LOG_FIELDS) if (!Number.isFinite(d[f])) d[f] = 0;
+  }
+  return log;
+}
 const Store = {
   accounts: [],
   async loadAccounts() { this.accounts = await DB.get('accounts', []); },
@@ -373,7 +382,7 @@ class Profile {
   async load() {
     const id = this.acc.id;
     this.prog = await DB.get('prog:' + id, {});
-    this.log = await DB.get('log:' + id, {});
+    this.log = fixLog(await DB.get('log:' + id, {}));
     this.sess = await DB.get('sess:' + id, {});
     return this;
   }
@@ -382,8 +391,9 @@ class Profile {
   saveSess() { return DB.set('sess:' + this.acc.id, this.sess); }
   today() {
     const k = dayKey();
-    if (!this.log[k]) this.log[k] = { r: 0, c: 0, nw: 0, sec: 0, extra: 0 };
-    return this.log[k];
+    const d = this.log[k] || (this.log[k] = {});
+    for (const f of LOG_FIELDS) if (!Number.isFinite(d[f])) d[f] = 0;
+    return d;
   }
   slotKey(slot = currentSlot()) { return `${dayKey()}|${slot.k}`; }
   slotUsed(slot = currentSlot()) { return this.sess[this.slotKey(slot)] || 0; }
@@ -515,7 +525,7 @@ async function mergeAccounts(ids) {
     }
     for (const [k, v] of Object.entries(P.log)) {
       const l = T.log[k] || (T.log[k] = {});
-      for (const [f, n] of Object.entries(v)) l[f] = (l[f] || 0) + (n || 0);
+      for (const [f, n] of Object.entries(v)) l[f] = f === 'cu' ? Math.max(l[f] || 0, n || 0) : (Number(l[f]) || 0) + (Number(n) || 0);
     }
     for (const [k, n] of Object.entries(P.sess)) T.sess[k] = (T.sess[k] || 0) + (n || 0);
   }
@@ -1061,8 +1071,10 @@ async function viewProgress() {
     if (idx < 7) fc[idx]++;
   }
   const maxF = Math.max(5, ...fc);
-  const totalR = Object.values(P.log).reduce((s, d) => s + d.r, 0);
-  const totalC = Object.values(P.log).reduce((s, d) => s + d.c, 0);
+  const totalR = Object.values(P.log).reduce((s, d) => s + (d.r || 0), 0);
+  const okDays = Object.values(P.log).filter(d => !d.cu);
+  const rateR = okDays.reduce((s, d) => s + (d.r || 0), 0);
+  const totalC = okDays.reduce((s, d) => s + (d.c || 0), 0);
   const totalSec = Object.values(P.log).reduce((s, d) => s + (d.sec || 0), 0);
   app().innerHTML = `
     <div class="topbar">
@@ -1078,7 +1090,7 @@ async function viewProgress() {
     <div class="card">
       <div class="kv"><span>今天到期要複習</span><b>${c.dueToday}</b></div>
       <div class="kv"><span>學習中（未滿 6 天）</span><b>${c.learning}</b></div>
-      <div class="kv"><span>累計答題 / 答對率</span><b>${totalR} / ${totalR ? Math.round(totalC / totalR * 100) : 0}%</b></div>
+      <div class="kv"><span>累計答題 / 答對率</span><b>${totalR} / ${rateR ? Math.round(totalC / rateR * 100) + '%' : '—'}</b></div>
       <div class="kv"><span>累計學習時間</span><b>${Math.round(totalSec / 60)} 分鐘</b></div>
       <div class="kv"><span>今天學習時間</span><b>${Math.round((P.today().sec || 0) / 60)} 分鐘</b></div>
     </div>
@@ -1384,10 +1396,11 @@ const Cloud = {
       const log = await DB.get('log:' + id, {}), rl = JSON.parse(r.log || '{}');
       for (const [k, v] of Object.entries(rl)) {
         const l = log[k] || (log[k] = {});
-        for (const [f, n] of Object.entries(v)) if ((n || 0) > (l[f] || 0)) { l[f] = n; changed = true; }
+        for (const [f, n] of Object.entries(v)) if (Number.isFinite(n) && (!Number.isFinite(l[f]) || n > l[f])) { l[f] = n; changed = true; }
       }
       const sess = await DB.get('sess:' + id, {}), rs = JSON.parse(r.sess || '{}');
       for (const [k, n] of Object.entries(rs)) if ((n || 0) > (sess[k] || 0)) { sess[k] = n; changed = true; }
+      fixLog(log);
       await DB.set('prog:' + id, prog); await DB.set('log:' + id, log); await DB.set('sess:' + id, sess);
     }
     await DB.set('tombstones', tomb);
