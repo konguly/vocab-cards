@@ -450,7 +450,9 @@ async function viewAccounts() {
     <div class="topbar"><h1>📚 單字記憶卡</h1>
       <button class="iconbtn" id="mVoice" title="語音設定" aria-label="語音設定">🔊</button>
       <button class="iconbtn" id="mBanks" title="單字庫管理" aria-label="單字庫管理">🗂️</button></div>
-    ${list.length ? '' : `<div class="empty card">還沒有帳號。<br>按下方「新增帳號」開始。</div>`}
+    ${list.length ? '' : `<div class="empty card">還沒有帳號。<br>${Cloud.user ? '按下方「新增帳號」開始。' : '請先按下方「☁️ 未登入」用 Email 登入，<br>已經在其他裝置建立的帳號會自動出現。'}</div>`}
+    ${dupGroups().map(g => `<div class="card dup"><div>⚠️ 有 ${g.length} 個同名帳號「${esc(g[0].name)}」</div>
+      <button class="btn" data-merge="${g.map(a => a.id).join(',')}">合併成一個</button></div>`).join('')}
     ${list.map(({ a, c }) => `
       <div class="account">
         <button class="open" data-open="${a.id}">
@@ -463,9 +465,10 @@ async function viewAccounts() {
     <button class="btn block" id="addAcc" style="margin-top:6px">＋ 新增帳號</button>
     <button class="btn secondary block" id="cloudBtn" style="margin-top:10px">${cloudLabel()}</button>
     ${IS_ADMIN ? `<button class="btn secondary block" id="imgTool" style="margin-top:10px">🎨 單字圖片工具</button>` : ''}
-    <div class="foot">未登入時，資料只存在這台裝置的瀏覽器裡；登入後會自動同步到雲端。<br>
+    <div class="foot">新增帳號前需要先登入雲端；同一個 Email 底下的帳號，在任何裝置登入都看得到。<br>
       <a href="#" id="about">關於與資料來源</a></div>`;
-  $('#addAcc').onclick = () => editAccount();
+  $('#addAcc').onclick = () => addAccount();
+  $$('[data-merge]').forEach(b => b.onclick = () => mergeAccounts(b.dataset.merge.split(',')));
   $('#cloudBtn').onclick = () => cloudDialog();
   if ($('#imgTool')) $('#imgTool').onclick = () => { stopTimer(); viewImgTool(); };
   $('#mBanks').onclick = () => go('banks');
@@ -473,6 +476,57 @@ async function viewAccounts() {
   $('#about').onclick = e => { e.preventDefault(); showAbout(); };
   $$('[data-open]').forEach(b => b.onclick = () => openAccount(b.dataset.open, 'home'));
   $$('[data-prog]').forEach(b => b.onclick = () => openAccount(b.dataset.prog, 'progress'));
+}
+const normName = n => (n || '').trim().replace(/\s+/g, ' ').toLowerCase();
+function dupGroups() {
+  const m = new Map();
+  for (const a of Store.accounts) { const k = normName(a.name); if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
+  return [...m.values()].filter(g => g.length > 1);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 新增帳號：必須先登入雲端，並先同步，才看得到其他裝置建立的帳號
+async function addAccount() {
+  if (!Cloud.user) {
+    if (Cloud.wanted() && !Cloud.err) return toast('雲端連線中，請稍候再按一次');
+    toast('新增帳號前請先登入雲端');
+    return cloudDialog();
+  }
+  toast('同步中…');
+  while (Cloud.busy) await sleep(200);
+  await Cloud.sync(true);
+  if (Cloud.err) return toast('無法連上雲端，請檢查網路後再試');
+  if (S.view === 'accounts') await viewAccounts();
+  editAccount();
+}
+// 合併同名帳號：保留已學最多的那個，其他帳號的紀錄併入後刪除
+async function mergeAccounts(ids) {
+  const accs = ids.map(id => Store.acc(id)).filter(Boolean);
+  if (accs.length < 2) return;
+  for (const a of accs) if (a.pin && !(await askPin(a))) return;
+  const ps = await Promise.all(accs.map(a => new Profile(a).load()));
+  ps.sort((x, y) => Object.keys(y.prog).length - Object.keys(x.prog).length);
+  const [T, ...rest] = ps;
+  if (!confirm(`把 ${ps.length} 個「${T.acc.name}」合併成一個？\n同一個字兩邊都學過時，保留最近一次作答的進度；學習時間會相加。合併後多出來的帳號會刪除（其他裝置也會一起更新）。`)) return;
+  for (const P of rest) {
+    for (const [w, p] of Object.entries(P.prog)) {
+      const q = T.prog[w];
+      if (!q) T.prog[w] = p;
+      else if ((p.t || 0) > (q.t || 0)) T.prog[w] = { ...p, f: Math.min(p.f || p.t || 0, q.f || q.t || 0) || p.f };
+    }
+    for (const [k, v] of Object.entries(P.log)) {
+      const l = T.log[k] || (T.log[k] = {});
+      for (const [f, n] of Object.entries(v)) l[f] = (l[f] || 0) + (n || 0);
+    }
+    for (const [k, n] of Object.entries(P.sess)) T.sess[k] = (T.sess[k] || 0) + (n || 0);
+  }
+  await T.saveProg(); await T.saveLog(); await T.saveSess();
+  T.acc.updated = Date.now(); await Store.saveAccounts();
+  const tomb = await DB.get('tombstones', {});
+  for (const P of rest) { await deleteLocalAccount(P.acc.id); tomb[P.acc.id] = Date.now(); }
+  await DB.set('tombstones', tomb);
+  toast('已合併');
+  if (Cloud.user) { while (Cloud.busy) await sleep(200); await Cloud.sync(true); }
+  go('accounts');
 }
 async function openAccount(id, view) {
   const a = Store.acc(id);
@@ -524,6 +578,7 @@ function editAccount(a) {
     const pin = $('#fPin').value.trim();
     if (!name) return toast('請輸入名字');
     if (pin && !/^\d{4}$/.test(pin)) return toast('密碼要是 4 位數字');
+    if (Store.accounts.some(x => x.id !== a.id && normName(x.name) === normName(name))) return toast(`「${name}」已經存在，請直接點選那個帳號，或換一個名字`);
     Object.assign(a, { name, pin, updated: Date.now() });
     const i = Store.accounts.findIndex(x => x.id === a.id);
     if (i >= 0) Store.accounts[i] = a; else Store.accounts.push(a);

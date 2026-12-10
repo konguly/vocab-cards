@@ -192,3 +192,5 @@ button.word:active { background: var(--primary-soft); }
 .navrow { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; margin-top: 16px; }
 .navrow .btn { min-height: 56px; font-size: 18px; }
 .back .navrow { margin-top: auto; padding-top: 16px; }
+.card.dup{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff8e6;margin-bottom:12px}
+.card.dup .btn{flex:none;padding:10px 16px}
