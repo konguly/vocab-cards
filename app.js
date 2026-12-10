@@ -771,7 +771,7 @@ function renderFront(again) {
       ${tag}
       <div class="front">
         ${entry.x && showSentenceFor(p)
-          ? `<div class="sent" id="sent">${tokenizeExample(entry.x, entry.w)}</div>
+          ? `<div class="sent" id="sent">${tokenizeExample(entry.x, entry.w, entry.xw)}</div>
         <div class="pos">${esc(entry.p)}</div>
         <div class="hint">點<b style="color:var(--hl)">彩色單字</b>聽發音 · <button class="linkbtn" id="saySent">🔊 聽整句</button> · 點其他字看意思</div>`
           : `<button class="word" id="sayWord">${esc(entry.w)}</button>
@@ -819,7 +819,9 @@ function answer(g) {
   renderBack();
   Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
 }
-function tokenizeExample(x, headword) {
+const TOPICS = { time: '時間', family: '家人', food: '食物與飲料', school: '學校', feelings: '心情與感受', movement: '移動', actions: '日常動作', position: '位置與方向' };
+function tokenizeExample(x, headword, xw) {
+  if (xw?.length) headword = xw.join(' ');
   const hw = headword.toLowerCase();
   const parts = hw.split(/\s+/);
   const pre = hw.slice(0, Math.max(3, hw.length - 2));
@@ -858,6 +860,9 @@ function renderBack() {
           <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
         <div class="blk"><div class="lab">中文解釋</div><div class="zh">${zhParts || '—'}</div></div>
         <div class="blk"><div class="lab">ENGLISH</div><div class="en">${esc(entry.e || '—')}</div></div>
+        ${entry.co?.length ? `<div class="blk"><div class="lab">常用搭配</div><div class="colls">${entry.co.map(c => `<button class="chip col" data-say="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>` : ''}
+        ${entry.pr?.length ? `<div class="blk"><div class="lab">片語</div>${entry.pr.map(([t, z]) => `<button class="phr" data-say="${esc(t)}"><b>${esc(t)}</b>${z ? `<span>${esc(z)}</span>` : ''}</button>`).join('')}</div>` : ''}
+        ${entry.tg?.length ? `<div class="blk"><div class="lab">主題字群・${esc(TOPICS[entry.tp] || entry.tp)}</div><div class="colls">${entry.tg.map(w => `<button class="chip tg" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>` : ''}
         ${(entry.sy?.length || entry.an?.length) ? `<div class="blk synant">
           ${entry.sy?.length ? `<div class="sa"><span class="lab">同義字</span>${entry.sy.map(w => `<button class="chip syn" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
           ${entry.an?.length ? `<div class="sa"><span class="lab">反義字</span>${entry.an.map(w => `<button class="chip ant" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
@@ -895,7 +900,8 @@ function renderBack() {
   }
   const pgi = $('#pgImg');
   if (pgi) pgi.onerror = () => { const box = pgi.parentElement; if (entry.em) { box.className = 'pic'; box.textContent = entry.em; } else box.remove(); };
-  $$('.synant .chip').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+  $$('.synant .chip, .chip.tg').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+  $$('[data-say]').forEach(t => t.onclick = e => { e.stopPropagation(); Speech.say([[t.dataset.say.replace(/\.\.\./g, ''), 'en']]); });
 }
 
 /* ---------- 長單字自動縮小字級，不在字中間斷行 ---------- */

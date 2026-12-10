@@ -194,3 +194,9 @@ button.word:active { background: var(--primary-soft); }
 .back .navrow { margin-top: auto; padding-top: 16px; }
 .card.dup{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff8e6;margin-bottom:12px}
 .card.dup .btn{flex:none;padding:10px 16px}
+.colls{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.chip.col{background:#eef3fb;color:#2f4f8a}
+.chip.tg{background:#f3eefa;color:#5b3d8a}
+.phr{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px dashed var(--line);padding:7px 0;font:inherit;color:inherit;cursor:pointer}
+.phr b{font-weight:600}
+.phr span{color:var(--muted);font-size:15px}
