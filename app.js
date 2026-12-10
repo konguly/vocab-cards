@@ -819,7 +819,7 @@ function answer(g) {
   renderBack();
   Speech.say([[entry.w, 'en'], [zhForSpeech(entry.z), 'zh']]);
 }
-const TOPICS = { time: '時間', family: '家人', food: '食物與飲料', school: '學校', feelings: '心情與感受', movement: '移動', actions: '日常動作', position: '位置與方向' };
+const TOPICS = { time: '時間', family: '家人', people: '人與社會', body: '身體', health: '健康', food: '食物與飲料', home: '居家', clothes: '衣物配件', school: '學校與學習', work: '工作與職業', money: '金錢', shopping: '購物', city: '城市與地方', transport: '交通', travel: '旅行', nature: '自然', weather: '天氣與季節', animals: '動物', sports: '運動', fun: '休閒娛樂', media: '媒體與科技', communication: '溝通', feelings: '心情與感受', describe: '描述人事物', colors: '顏色', numbers: '數字', quantity: '數量', shapes: '形狀', position: '位置與方向', movement: '移動', actions: '日常動作', thinking: '思考' };
 function tokenizeExample(x, headword, xw) {
   if (xw?.length) headword = xw.join(' ');
   const hw = headword.toLowerCase();

@@ -37,7 +37,8 @@ def apply_learner(w):
     if L_['pr']: w['pr'] = L_['pr']
     if L_['tp']:
         w['tp'] = L_['tp']
-        w['tg'] = [t for t in TOPIC.get(L_['tp'], []) if t != w['w']][:10]
+        lst = TOPIC.get(L_['tp'], []); i = lst.index(w['w']) if w['w'] in lst else 0
+        w['tg'] = sorted([t for t in lst if t != w['w']], key=lambda t: abs(lst.index(t) - i))[:10]
 for b in idx:
     if os.path.isdir(f"{DST}/{b['id']}"):
         shutil.rmtree(f"{DST}/{b['id']}")
