@@ -1643,14 +1643,22 @@ async function nextImgWords(n, bankId) {
 }
 function imgPrompt(words, grid) {
   const n = grid * grid;
+  const cols = grid === 3 ? ['left', 'middle', 'right'] : grid === 2 ? ['left', 'right'] : null;
+  const clean = t => String(t || '').replace(/\s+/g, ' ').trim();
   const lines = words.map((e, i) => {
-    const zh = String(e.z || '').replace(/\b[a-z]+\.\s*/g, '').split(/[；;、]/)[0];
-    return `${i + 1}. ${e.w}（${zh}）${e.x ? `— 可畫成：${e.x}` : ''}`;
+    const r = Math.floor(i / grid) + 1, c = i % grid;
+    const pos = `Row ${r}, ${cols ? cols[c] : `column ${c + 1}`}`;
+    const def = clean(e.e), ex = clean(e.x);
+    return `${i + 1}. ${pos}: "${e.w}"${def ? ` — ${def}` : ''}${ex ? `. Example: ${ex}` : ''}`;
   });
-  return `請畫一張正方形圖片：${grid}×${grid} 共 ${n} 格大小相同的方格，格子之間用細白線分隔，格子要排得整整齊齊。
-風格：給小朋友看的簡單、色彩明亮的扁平插畫，背景乾淨。圖片裡完全不要出現任何文字、字母或數字。
-每一格畫出一個英文單字的意思，讓小朋友一看就能聯想到這個字（由左到右、由上到下排列）：
-${lines.join('\n')}`;
+  const extra = words.length < n ? `\nLeave the remaining ${n - words.length} cell(s) at the end blank (plain background only).` : '';
+  return `Create one square image divided into an exact ${grid}×${grid} grid: ${grid} rows and ${grid} columns, ${n} equal square cells separated by thin white lines. Keep the grid perfectly even and aligned, with no outer border or margin, and keep each picture fully inside its own cell, so the image can be cut evenly into ${n} pieces.
+
+Style: a simple, bright, colorful flat illustration for young children, with a clean plain background in every cell.
+Absolutely no text anywhere in the image: no words, letters, numbers, labels, captions or signs.
+
+Each cell shows the meaning of one English word, so a child can guess the word at a glance. Fill the cells left to right, top to bottom:
+${lines.join('\n')}${extra}`;
 }
 let IT = { grid: 3, words: [], tiles: [], bank: '' };
 async function viewImgTool() {
