@@ -764,6 +764,8 @@ function renderFront(again) {
   const { entry, kind } = S.session.cur;
   if (again) S.session.side = 'A2';
   const p = S.profile.prog[entry.w];
+  // 記錄這次 A 面有沒有隱藏例句：若隱藏了又答「不會／模糊」，B 面要把例句補回來
+  if (!again) S.session.hidSent = !!entry.x && !showSentenceFor(p);
   const tag = kind === 'new' ? '<span class="tag new">新字</span>'
     : `<span class="tag review">複習 · 第 ${(p?.s || 0) + 1} 關</span>`;
   $('#stage').innerHTML = `
@@ -860,6 +862,7 @@ function renderBack() {
           <span class="pos">${esc(entry.p)}</span>${entry.ph ? `<span class="ph">/${esc(entry.ph)}/</span>` : ''}</div>
         <div class="blk"><div class="lab">中文解釋</div><div class="zh">${zhParts || '—'}</div></div>
         <div class="blk"><div class="lab">ENGLISH</div><div class="en">${esc(entry.e || '—')}</div></div>
+        ${S.session.hidSent && entry.x ? `<div class="blk"><div class="lab">例句 <button class="linkbtn" id="sayBSent" style="font-size:13px;padding:0;letter-spacing:0">🔊 聽整句</button></div><div class="example" id="bSent">${tokenizeExample(entry.x, entry.w, entry.xw)}</div></div>` : ''}
         ${entry.co?.length ? `<div class="blk"><div class="lab">常用搭配</div><div class="colls">${entry.co.map(c => `<button class="chip col" data-say="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>` : ''}
         ${entry.pr?.length ? `<div class="blk"><div class="lab">片語</div>${entry.pr.map(([t, z]) => `<button class="phr" data-say="${esc(t)}"><b>${esc(t)}</b>${z ? `<span>${esc(z)}</span>` : ''}</button>`).join('')}</div>` : ''}
         ${entry.tg?.length ? `<div class="blk"><div class="lab">主題字群・${esc(TOPICS[entry.tp] || entry.tp)}</div><div class="colls">${entry.tg.map(w => `<button class="chip tg" data-t="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>` : ''}
@@ -901,6 +904,10 @@ function renderBack() {
   const pgi = $('#pgImg');
   if (pgi) pgi.onerror = () => { const box = pgi.parentElement; if (entry.em) { box.className = 'pic'; box.textContent = entry.em; } else box.remove(); };
   $$('.synant .chip, .chip.tg').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+  if ($('#bSent')) {
+    $$('#bSent .tk').forEach(t => t.onclick = e => { e.stopPropagation(); showPopup(t); });
+    $('#sayBSent').onclick = e => { e.stopPropagation(); closePopup(); Speech.say([[entry.x, 'en']]); };
+  }
   $$('[data-say]').forEach(t => t.onclick = e => { e.stopPropagation(); Speech.say([[t.dataset.say.replace(/\.\.\./g, ''), 'en']]); });
 }
 
