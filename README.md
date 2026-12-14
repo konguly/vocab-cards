@@ -41,11 +41,13 @@
 | 單字庫 | 字數 | 來源 |
 |---|---|---|
 | 入門 A1 | 1,060 | CEFR-J Wordlist A1 |
-| 國小高年級–國二 A2–B1 | 3,382 | CEFR-J Wordlist A2–B1 |
-| 國二以上 B1–B2 | 4,557 | CEFR-J Wordlist B1–B2 |
-| 高中以上：大考 L4–6 ＋ AWL | 3,286 | 大考中心《高中英文參考詞彙表》Level 4–6、Coxhead AWL |
+| 國小高年級–國二 A2–B1 | 3,422 | CEFR-J Wordlist A2–B1（＋補充 40 字） |
+| 國二以上 B1–B2 | 5,187 | CEFR-J Wordlist B1–B2（＋補充 630 字） |
+| 高中以上：大考 L4–6 ＋ AWL | 5,684 | 大考中心《高中英文參考詞彙表》Level 4–6、Coxhead AWL（＋補充 2,398 字） |
 
 新字從所選單字庫中還沒學過的字隨機出題。B1 字同時出現在第二、三庫，學習進度依單字共用。
+
+補充字：2026-12 比對 Wordly Wise 3000、Vocabulary Workshop、4000 Essential English Words 三套書的字表，把四個單字庫都沒有的 3,068 字依程度接在第二、三、四庫的最後面（不影響已有的學習進度）。這些字的中英文解釋和例句為另行撰寫，存在 `tools/extra_words.json`；`tools/split_data.py` 執行完會自動呼叫 `tools/add_extra.py` 把它們加回去。
 
 ## 資料來源與授權
 

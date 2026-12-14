@@ -77,3 +77,6 @@ for f, lem in L['forms'].items():
     groups.setdefault(key(f), {'lex': {}, 'forms': {}})['forms'][f] = lem
 for k, g in groups.items():
     json.dump(g, open(f'{DST}/lex/{k}.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+# 補充字（三套字表比對後加入，接在各庫最後面）
+import subprocess
+subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), 'add_extra.py'), DST], check=True)

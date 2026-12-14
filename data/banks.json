@@ -10,21 +10,21 @@
   "id": "a2b1",
   "name": "基礎 A2–B1",
   "desc": "國小高年級到國二 · CEFR-J A2–B1",
-  "count": 3382,
+  "count": 3422,
   "file": "data/a2b1/index.json"
  },
  {
   "id": "b1b2",
   "name": "進階 B1–B2",
   "desc": "國二以上 · CEFR-J B1–B2",
-  "count": 4557,
+  "count": 5187,
   "file": "data/b1b2/index.json"
  },
  {
   "id": "adv",
   "name": "高階 B2–C1",
   "desc": "高中以上 · CEFR B2–C1",
-  "count": 3286,
+  "count": 5684,
   "file": "data/adv/index.json"
  }
 ]
