@@ -186,7 +186,6 @@ const Speech = {
     const v = this.voices, want = this.pref()[lang];
     if (lang === 'en') {
       // 只用選單裡有的聲音：舊設定（例如 Karen en-AU）不在清單內，就改用清單第一個（最自然的英國女聲）
-      if (want === '__sys') return null;   // 系統預設：不指定聲音，只給 en-GB，讓 iPhone 用「朗讀內容」裡選的聲音
       const l = this.list('en');
       if (want) { const hit = l.find(x => x.voiceURI === want); if (hit) return hit; }
       return l[0] || null;
@@ -1315,9 +1314,8 @@ function voiceSettings() {
   const cur = { zh: Speech.pick('zh'), en: Speech.pick('en') };
   const opts = lang => {
     const l = Speech.list(lang);
-    const sys = lang === 'en' ? `<option value="__sys" ${Speech.pref().en === '__sys' ? 'selected' : ''}>系統預設（iPhone 朗讀內容裡選的英文聲音）</option>` : '';
-    if (!l.length) return sys || '<option value="">（這台裝置沒有可用的語音）</option>';
-    return sys + l.map(v => `<option value="${esc(v.voiceURI)}" ${cur[lang] && cur[lang].voiceURI === v.voiceURI ? 'selected' : ''}>${esc(v.name)}（${esc(v.lang)}）${v.localService ? '' : ' · 線上'}</option>`).join('');
+    if (!l.length) return '<option value="">（這台裝置沒有可用的語音）</option>';
+    return l.map(v => `<option value="${esc(v.voiceURI)}" ${cur[lang] && cur[lang].voiceURI === v.voiceURI ? 'selected' : ''}>${esc(v.name)}（${esc(v.lang)}）${v.localService ? '' : ' · 線上'}</option>`).join('');
   };
   const rates = (lang) => [0.6, 0.7, 0.8, 0.85, 0.9, 1, 1.1, 1.2].map(r => `<option ${Math.abs(r - Speech.rate(lang)) < .01 ? 'selected' : ''}>${r}</option>`).join('');
   openModal(`<h3>🔊 語音設定（這台裝置）</h3>
@@ -1325,22 +1323,13 @@ function voiceSettings() {
     <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rZh">${rates('zh')}</select></label><button class="btn secondary" id="tZh">試聽</button></div>
     <label class="field"><span>英文語音（英國女聲）</span><select id="vEn">${opts('en')}</select></label>
     <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rEn">${rates('en')}</select></label><button class="btn secondary" id="tEn">試聽</button></div>
-    <p class="small muted">iPhone／iPad 想要更自然的聲音：到「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文」下載「增強版」或「高品質」語音（例如中文（台灣）的「美佳」），下載後重新開啟這個 App，就會出現在清單裡。英文想要更自然的英國女聲：同一個地方點「英文 → 英文（英國）」，下載 Serena 或 Kate 的「增強版」。Siri 的聲音無法給網頁使用。</p>
-    <p class="small"><a href="#" id="vList">列出這台裝置給網頁用的所有英文聲音</a></p>
-    <pre id="vListOut" class="small muted hidden" style="white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
+    <p class="small muted">iPhone／iPad 想要更自然的聲音：到「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文」下載「增強版」或「高品質」語音（例如中文（台灣）的「美佳」），下載後重新開啟這個 App，就會出現在清單裡。英文的增強版聲音（例如 Kate）和 Siri 的聲音，iPhone 的 Safari 都不開放給網頁使用，所以英文只能從這裡列出的英國女聲選。</p>
     <button class="btn block" id="vSave">儲存為預設</button>
     <button class="btn ghost block" id="vCancel" style="margin-top:6px">取消</button>`);
   const test = (lang) => {
     const id = lang === 'zh' ? '#vZh' : '#vEn';
     Speech.setPref({ [lang]: $(id).value, [lang + 'Rate']: $(lang === 'zh' ? '#rZh' : '#rEn').value });
     Speech.say([[lang === 'zh' ? '放棄、拋棄。這是中文語音的試聽。' : 'abandon. He never abandoned his dream.', lang]]);
-  };
-  $('#vList').onclick = (e) => {
-    e.preventDefault();
-    const all = ('speechSynthesis' in window ? speechSynthesis.getVoices() : []).filter(v => /^en/i.test(v.lang));
-    const out = $('#vListOut');
-    out.textContent = `共 ${all.length} 個英文聲音：\n` + all.map(v => `${v.name} | ${v.lang} | ${v.voiceURI}${v.localService ? '' : ' | 線上'}${v.default ? ' | 預設' : ''}`).join('\n');
-    out.classList.remove('hidden');
   };
   const before = Speech.pref();
   $('#tZh').onclick = () => test('zh');
