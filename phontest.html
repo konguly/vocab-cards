@@ -36,6 +36,7 @@ function toast(m) { document.getElementById('log').textContent += m + '\n'; }
 <script src="phon.js"></script>
 <script>
 const $ = s => document.querySelector(s);
+let t0 = 0;
 async function show() {
   await Phon.ready();
   const w = $('#w').value, box = $('#phon');
@@ -45,7 +46,8 @@ async function show() {
   box.classList.remove('hidden');
   E.btn = $('#pplay');
   Phon.show($('#pword'), E);
-  E.btn.onclick = () => Phon.play(E);
+  E.btn.onclick = () => { t0 = performance.now(); $('#log').textContent = ''; Phon.play(E); };
+  new MutationObserver(ms => { for (const m of ms) if (m.target.classList && m.target.classList.contains('chunk')) toast(Math.round(performance.now() - t0) + 'ms ' + (m.target.textContent) + (m.target.classList.contains('lit') ? ' 亮' : ' 暗')); }).observe($('#pword'), { attributes: true, subtree: true, attributeFilter: ['class'] });
   window.E = E;
 }
 $('#go').onclick = show;

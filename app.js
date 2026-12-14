@@ -190,6 +190,8 @@ const Speech = {
   },
   say(parts, cancel = true) {
     if (!('speechSynthesis' in window)) return;
+    if (window.Phon) Phon.stop();
+    this.lastAt = Date.now();   // iPhone 用過系統語音後會壓低網頁聲音：發音按鈕下次會換一個新的 AudioContext
     if (cancel) speechSynthesis.cancel();
     for (const [text, lang] of parts) {
       if (!text) continue;
@@ -458,6 +460,7 @@ async function viewAccounts() {
   }));
   app().innerHTML = `
     <div class="topbar"><h1>📚 單字記憶卡</h1>
+      <button class="iconbtn" id="mTheme" title="深色／淺色" aria-label="深色／淺色">🌓</button>
       <button class="iconbtn" id="mVoice" title="語音設定" aria-label="語音設定">🔊</button>
       <button class="iconbtn" id="mBanks" title="單字庫管理" aria-label="單字庫管理">🗂️</button></div>
     ${list.length ? '' : `<div class="empty card">還沒有帳號。<br>${Cloud.user ? '按下方「新增帳號」開始。' : '請先按下方「☁️ 未登入」用 Email 登入，<br>已經在其他裝置建立的帳號會自動出現。'}</div>`}
@@ -483,6 +486,7 @@ async function viewAccounts() {
   if ($('#imgTool')) $('#imgTool').onclick = () => { stopTimer(); viewImgTool(); };
   $('#mBanks').onclick = () => go('banks');
   $('#mVoice').onclick = () => voiceSettings();
+  $('#mTheme').onclick = () => themeSettings();
   $('#about').onclick = e => { e.preventDefault(); showAbout(); };
   $$('[data-open]').forEach(b => b.onclick = () => openAccount(b.dataset.open, 'home'));
   $$('[data-prog]').forEach(b => b.onclick = () => openAccount(b.dataset.prog, 'progress'));
@@ -772,6 +776,7 @@ function renderFront(again) {
     <div class="flash">
       ${tag}
       <div class="front">
+        <div class="phon hidden" id="phon"></div>
         ${entry.x && showSentenceFor(p)
           ? `<div class="sent" id="sent">${tokenizeExample(entry.x, entry.w, entry.xw)}</div>
         <div class="pos">${esc(entry.p)}</div>
@@ -788,6 +793,7 @@ function renderFront(again) {
       </div>`}
     </div>`;
   if ($('#sayWord')) { $('#sayWord').onclick = () => Speech.say([[entry.w, 'en']]); fitWord($('#sayWord'), 22); }
+  fillPhon(entry);
   if ($('#sent')) {
     $$('#sent .tk').forEach(t => t.onclick = e => {
       e.stopPropagation();
@@ -807,8 +813,32 @@ function renderFront(again) {
   setTimeout(() => { if (S.session?.cur?.entry === entry && S.session.side === 'A') Speech.say([[entry.w, 'en']]); }, 150);
   $$('.answer [data-g]').forEach(b => b.onclick = () => answer(+b.dataset.g));
 }
+// 自然發音：拼讀圖（每個字母組合畫底線）＋「發音」按鈕：依序唸音素、亮燈，最後用系統語音唸整字
+// 拆字資料和音素錄音來自自然發音查詢網站；查不到的字（縮寫等）維持原本的樣子
+function fillPhon(entry) {
+  if (!window.Phon) return;
+  const put = () => {
+    const box = $('#phon');
+    if (!box || S.session?.cur?.entry !== entry || box.dataset.w === entry.w) return;
+    const E = Phon.entryFor(entry.w);
+    if (!E) return;
+    box.dataset.w = entry.w;
+    box.innerHTML = `<div class="pword" id="pword" role="button" aria-label="${esc(entry.w)}"></div>
+      <button class="pbtn" id="pplay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>發音</button>`;
+    box.classList.remove('hidden');
+    // 只顯示單字的卡片：拼讀圖取代原本的大字（點一下一樣唸整字）
+    if ($('#sayWord')) $('#sayWord').classList.add('hidden');
+    E.btn = $('#pplay');
+    Phon.show($('#pword'), E);
+    $('#pword').onclick = e => { e.stopPropagation(); closePopup(); Speech.say([[entry.w, 'en']]); };
+    E.btn.onclick = e => { e.stopPropagation(); closePopup(); Phon.play(E); };
+  };
+  if (Phon.entryFor(entry.w) || !Phon.ready) put();
+  else Phon.ready().then(put);
+}
 function answer(g) {
   const P = S.profile, ss = S.session;
+  if (window.Phon) Phon.stop();
   if (!ss.cur || ss.side !== 'A') return;
   const { entry, bankId, kind } = ss.cur;
   P.answer(entry, bankId, g);
@@ -853,7 +883,7 @@ function renderBack() {
   }).join('<br>');
   $('#stage').innerHTML = `
     <div class="flash">
-      ${S.session.grade === 1 ? '<span class="tag" style="background:#fff3d6;color:#a06a00">再確認一下</span>' : '<span class="tag" style="background:#fbe9e8;color:var(--bad)">再記一次</span>'}
+      ${S.session.grade === 1 ? '<span class="tag new">再確認一下</span>' : '<span class="tag bad">再記一次</span>'}
       <div class="back" style="margin-top:10px">
         ${Pics.has(entry.w) ? `<div class="pic photo" aria-hidden="true"><img id="picImg" alt=""></div>`
           : Pics.pg(entry) ? `<div class="pic photo" aria-hidden="true"><img id="pgImg" alt="" src="${pictoUrl(entry.pg)}"></div>`
@@ -1251,6 +1281,21 @@ function showAbout() {
   $('#ok').onclick = closeModal;
 }
 
+/* ================= 深色模式 ================= */
+// 'auto' 跟隨手機的深色／淺色設定；選擇存在這台裝置（index.html 一開始就套用，畫面不會先閃白）
+function themeSettings() {
+  const cur = window.Theme ? Theme.get() : 'auto';
+  const opts = [['auto', '📱 跟隨手機設定', '手機切換深色模式時自動跟著變'], ['light', '☀️ 淺色', '白色背景'], ['dark', '🌙 深色', '深色背景，晚上看比較不刺眼']];
+  openModal(`<h3>🌓 外觀（這台裝置）</h3>
+    ${opts.map(([v, t, d]) => `<button class="bank-opt ${v === cur ? 'sel' : ''}" data-th="${v}"><span class="radio"></span><span><div class="t">${t}</div><div class="d">${d}</div></span></button>`).join('')}
+    <button class="btn block" id="thOk" style="margin-top:8px">好</button>`);
+  $$('[data-th]').forEach(b => b.onclick = () => {
+    if (window.Theme) Theme.set(b.dataset.th);
+    $$('[data-th]').forEach(x => x.classList.toggle('sel', x === b));
+  });
+  $('#thOk').onclick = closeModal;
+}
+
 /* ================= voice settings ================= */
 function voiceSettings() {
   Speech.voices = 'speechSynthesis' in window ? speechSynthesis.getVoices() : [];
@@ -1519,7 +1564,7 @@ function cloudDialog() {
   }
   openModal(`<h3>☁️ 登入以同步學習紀錄</h3>
     <p class="small muted" style="margin-top:-6px">登入後，這台裝置上的所有學習帳號會存到雲端；換手機或在電腦上用同一個帳號登入，就能接著學。小朋友不需要自己的帳號，家長登入一次即可。</p>
-    ${isIOSHomeApp() ? `<div class="card small" style="background:#fff8e6;margin-bottom:12px">iPhone／iPad 從主畫面開啟時，Google 登入視窗無法把登入結果傳回 App，請改用下方的 <b>Email 登入</b>。第一次使用請按「註冊新帳號」，其他裝置也用同一組 Email 和密碼登入。</div>`
+    ${isIOSHomeApp() ? `<div class="card small notice" style="margin-bottom:12px">iPhone／iPad 從主畫面開啟時，Google 登入視窗無法把登入結果傳回 App，請改用下方的 <b>Email 登入</b>。第一次使用請按「註冊新帳號」，其他裝置也用同一組 Email 和密碼登入。</div>`
       : `<button class="btn block" id="gIn" style="background:#fff;color:#1f2a28;border:1px solid var(--line)"><b style="color:#4285f4">G</b>&nbsp; 用 Google 帳號登入</button>
     <div class="small muted" style="text-align:center;margin:14px 0 8px">或使用 Email</div>`}
     <label class="field"><span>Email</span><input id="eMail" type="email" autocomplete="email" placeholder="you@example.com"></label>
@@ -1768,6 +1813,7 @@ function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.inne
 /* ================= boot ================= */
 (async function boot() {
   Speech.init();
+  if (window.Phon) setTimeout(() => Phon.ready(), 50);   // 背景下載自然發音的拆字表
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     // 有新版本時自動重新整理一次（學習中則等回到首頁再說）
