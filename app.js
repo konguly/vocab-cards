@@ -183,6 +183,9 @@ const Speech = {
   list(lang) {
     if (lang !== 'en') return this.voices.filter(v => /^(zh|cmn|yue)/i.test(v.lang));
     const fem = this.voices.filter(v => this.femRank(v) >= 0).sort((a, b) => this.femRank(a) - this.femRank(b));
+    // Jason 試聽後只要 Samantha（美國）：裝置上有 Samantha 就只列它，沒有（例如 Android、電腦）才列其他女聲
+    const sam = fem.filter(v => /^en[-_]US/i.test(v.lang) && /\bSamantha\b/i.test(v.name));
+    if (sam.length) return sam;
     if (fem.length) return fem;
     const gb = this.voices.filter(v => /^en[-_](GB|UK)/i.test(v.lang));
     if (gb.length) return gb;
@@ -1327,9 +1330,9 @@ function voiceSettings() {
   openModal(`<h3>🔊 語音設定（這台裝置）</h3>
     <label class="field"><span>中文語音</span><select id="vZh">${opts('zh')}</select></label>
     <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rZh">${rates('zh')}</select></label><button class="btn secondary" id="tZh">試聽</button></div>
-    <label class="field"><span>英文語音（美國、英國女聲）</span><select id="vEn">${opts('en')}</select></label>
+    <label class="field"><span>英文語音</span><select id="vEn">${opts('en')}</select></label>
     <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rEn">${rates('en')}</select></label><button class="btn secondary" id="tEn">試聽</button></div>
-    <p class="small muted">iPhone／iPad 想要更自然的聲音：到「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文」下載「增強版」或「高品質」語音（例如中文（台灣）的「美佳」），下載後重新開啟這個 App，就會出現在清單裡。英文的增強版聲音（例如 Kate）和 Siri 的聲音，iPhone 的 Safari 都不開放給網頁使用，所以英文只能從這裡列出的美國、英國女聲選。</p>
+    <p class="small muted">iPhone／iPad 想要更自然的聲音：到「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文」下載「增強版」或「高品質」語音（例如中文（台灣）的「美佳」），下載後重新開啟這個 App，就會出現在清單裡。英文的增強版聲音（例如 Kate）和 Siri 的聲音，iPhone 的 Safari 都不開放給網頁使用，所以英文只能用這裡列出的聲音。</p>
     <button class="btn block" id="vSave">儲存為預設</button>
     <button class="btn ghost block" id="vCancel" style="margin-top:6px">取消</button>`);
   const test = (lang) => {

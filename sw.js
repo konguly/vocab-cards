@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever app files or data change.
-const VERSION = 'v58-2026-12-14';
+const VERSION = 'v59-2026-12-14';
 // 自然發音查詢（同網域 /phonics/）的拆字表與音素錄音：放在自己的快取，換版本時不用重新下載
 const PHON_CACHE = 'phonics-ext';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'phon.js', 'manifest.webmanifest', 'data/banks.json',
