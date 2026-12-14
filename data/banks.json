@@ -22,8 +22,8 @@
  },
  {
   "id": "adv",
-  "name": "高階 大考 L4–6＋AWL",
-  "desc": "高中以上 · 大考 Level 4–6＋學術字彙 AWL",
+  "name": "高階 B2–C1",
+  "desc": "高中以上 · CEFR B2–C1",
   "count": 3286,
   "file": "data/adv/index.json"
  }
