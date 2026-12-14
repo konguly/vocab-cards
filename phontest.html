@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>發音按鈕測試</title>
+<link href="https://fonts.googleapis.com/css2?family=Andika:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <p class="small"><a href="./">← 回單字記憶卡</a> · 測試頁：
+    <input id="w" value="attribute" style="width:140px"> <button class="btn secondary" id="go" style="min-height:32px">顯示</button>
+    <button class="btn secondary" id="dk" style="min-height:32px">深色／淺色</button></p>
+  <div class="study"><div class="flash">
+    <span class="tag review">複習 · 第 2 關</span>
+    <div class="front">
+      <div class="phon hidden" id="phon"></div>
+      <div class="sent" id="sent">Patience is an important <span class="tk hit">attribute</span> for a teacher.</div>
+      <div class="pos">v.</div>
+      <div class="hint">點<b style="color:var(--hl)">彩色單字</b>聽發音 · <button class="linkbtn">🔊 聽整句</button> · 點其他字看意思</div>
+    </div>
+    <div class="answer"><button class="x">✕<small>不會</small><em>5秒</em></button><button class="h">△<small>模糊</small><em>5秒</em></button><button class="v">✓<small>會</small><em>25秒</em></button><button class="e">★<small>簡單</small><em>10分</em></button></div>
+  </div></div>
+  <pre id="log" class="small"></pre>
+</div>
+<script>
+const Speech = {
+  lastAt: 0, unlocked: false,
+  pick() { const v = speechSynthesis.getVoices(); return v.find(x => /en[-_]US/i.test(x.lang)) || v.find(x => /^en/i.test(x.lang)); },
+  rate() { return 0.85; },
+  unlock() { if (this.unlocked) return; this.unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); },
+};
+function toast(m) { document.getElementById('log').textContent += m + '\n'; }
+</script>
+<script src="phon.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+async function show() {
+  await Phon.ready();
+  const w = $('#w').value, box = $('#phon');
+  const E = Phon.entryFor(w);
+  if (!E) { box.classList.add('hidden'); toast('查不到：' + w); return; }
+  box.innerHTML = '<div class="pword" id="pword"></div><button class="pbtn" id="pplay">🔊 發音</button>';
+  box.classList.remove('hidden');
+  E.btn = $('#pplay');
+  Phon.show($('#pword'), E);
+  E.btn.onclick = () => Phon.play(E);
+  window.E = E;
+}
+$('#go').onclick = show;
+$('#dk').onclick = () => document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+show();
+</script>
+</body>
+</html>

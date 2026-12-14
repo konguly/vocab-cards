@@ -145,7 +145,7 @@ button.word:active { background: var(--primary-soft); }
 .kv:last-child { border-bottom: 0; }
 
 /* modal */
-.modal { position: fixed; inset: 0; z-index: 50; background: rgba(20, 25, 23, .45); display: flex; align-items: flex-end; justify-content: center; }
+.modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; background: rgba(20, 25, 23, .45); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--bg); width: 100%; max-width: 620px; border-radius: 22px 22px 0 0; padding: 20px 16px calc(20px + var(--safe-bottom)); max-height: 92vh; overflow: auto; }
 @media (min-width: 700px) { .modal { align-items: center; } .sheet { border-radius: 22px; } }
 .sheet h3 { margin: 0 0 14px; font-size: 19px; }
@@ -200,3 +200,73 @@ button.word:active { background: var(--primary-soft); }
 .phr{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px dashed var(--line);padding:7px 0;font:inherit;color:inherit;cursor:pointer}
 .phr b{font-weight:600}
 .phr span{color:var(--muted);font-size:15px}
+.tag.bad { background: #fbe9e8; color: var(--bad); }
+.card.notice { background: #fff8e6; }
+
+/* 自然發音：拼讀圖（與自然發音查詢相同：字母組合下方底線、a-e 用弧線連起來）與「發音」按鈕 */
+:root { --pline: #2f3b4c; --glow: #ffcf1a; --glow-soft: #fff4b8; }
+.phon { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; margin-bottom: 10px; }
+.pword { position: relative; display: inline-flex; align-items: flex-start; gap: .38em; white-space: nowrap; font-family: "Andika", -apple-system, "Segoe UI", sans-serif; font-weight: 400; font-size: clamp(38px, 11.5vw, 58px); line-height: 1; padding: .55em .1em .05em; color: var(--ink); font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pw { position: relative; display: inline-flex; align-items: flex-start; }
+.pword .chunk { position: relative; display: inline-flex; flex-direction: column; align-items: center; margin: 0 .05em; border-radius: .12em; transition: background .12s, text-shadow .12s; }
+.pword .chunk .letters { padding: 0 .04em .17em; line-height: 1; }
+.pword .chunk .ubar { display: block; height: .07em; min-height: 3px; width: 100%; background: var(--pline); border-radius: 99px; transition: background .12s, box-shadow .12s; }
+.pword .chunk.split .ubar { visibility: hidden; }
+.pword .chunk.silent .letters { color: #9ca3af; }
+.pword .chunk.lit { background: var(--glow-soft); text-shadow: 0 0 .18em rgba(255, 196, 0, .65); }
+.pword .chunk.lit .ubar { background: var(--glow); box-shadow: 0 0 .25em var(--glow); }
+.pword .l { border-radius: .08em; transition: background .12s; }
+.pword .l.lit { background: var(--glow-soft); text-shadow: 0 0 .18em rgba(255, 196, 0, .65); }
+.pword svg.arcs { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pword svg.arcs path { fill: none; stroke: var(--pline); stroke-linecap: round; transition: stroke .12s; }
+.pword svg.arcs path.lit { stroke: var(--glow); filter: drop-shadow(0 0 5px var(--glow)); }
+.pbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 18px; border-radius: 99px; background: var(--primary); color: #fff; font-weight: 700; font-size: 16px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pbtn svg { width: 20px; height: 20px; fill: currentColor; }
+.pbtn:active { filter: brightness(.92); }
+.pbtn.on { background: #e0a400; color: #1f2a28; }
+
+/* ================= 深色模式（data-theme 由 index.html 依設定或手機的深色模式套用） ================= */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --hl: #ff8a4c;
+  --bg: #121715;
+  --card: #1c2321;
+  --ink: #e7ecea;
+  --muted: #9aa7a2;
+  --line: #34413c;
+  --primary: #6cc3a7;
+  --primary-soft: #1f3a32;
+  --good: #34a065;
+  --bad: #e0645d;
+  --shadow: 0 2px 12px rgba(0, 0, 0, .45);
+  --pline: #c9d2dd;
+  --glow-soft: rgba(255, 207, 26, .22);
+}
+[data-theme="dark"] .btn { color: #0f1d18; }
+[data-theme="dark"] .btn.secondary { color: var(--primary); }
+[data-theme="dark"] .btn.ghost { color: var(--primary); }
+[data-theme="dark"] .btn.danger { background: #3b2220; color: #ff8f88; }
+[data-theme="dark"] .pbtn { color: #0f1d18; }
+[data-theme="dark"] .pbtn.on { background: #ffcf1a; color: #1f2a28; }
+[data-theme="dark"] .field input, [data-theme="dark"] .field select, [data-theme="dark"] .pin input, [data-theme="dark"] .log { background: #141a18; color: var(--ink); border-color: var(--line); }
+[data-theme="dark"] .slot { background: #252e2b; }
+[data-theme="dark"] .slot.done { background: #1d3327; }
+[data-theme="dark"] .bank-opt { background: #1a2120; }
+[data-theme="dark"] .bank-opt.sel { background: var(--primary-soft); }
+[data-theme="dark"] .timerbar, [data-theme="dark"] .bar { background: #2a3431; }
+[data-theme="dark"] .tag { background: #262f2c; }
+[data-theme="dark"] .tag.new, [data-theme="dark"] .mo.p { background: #3a2f12; color: #f2c461; }
+[data-theme="dark"] .tag.review { background: var(--primary-soft); color: var(--primary); }
+[data-theme="dark"] .tag.bad, [data-theme="dark"] .chip.ant { background: #3b2220; color: #ff8f88; }
+[data-theme="dark"] .example .tk { border-bottom-color: #4b5752; }
+[data-theme="dark"] .example .tk.on, [data-theme="dark"] .sent .tk.on { background: #4a3d12; }
+[data-theme="dark"] .popup, [data-theme="dark"] .popup::after, [data-theme="dark"] .toast { background: #2d3835; }
+[data-theme="dark"] .popup { box-shadow: 0 8px 24px rgba(0, 0, 0, .6); }
+[data-theme="dark"] .modal { background: rgba(0, 0, 0, .6); }
+[data-theme="dark"] .mo.s, [data-theme="dark"] .chip.col { background: #1f2a40; color: #93b4ee; }
+[data-theme="dark"] .chip.tg { background: #2d2340; color: #c6a9ee; }
+[data-theme="dark"] .card.dup, [data-theme="dark"] .card.notice { background: #3a2f12; }
+[data-theme="dark"] .pic.photo img { background: #262f2c; }
+[data-theme="dark"] .pic { filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .5)); }
+[data-theme="dark"] .pword .chunk.silent .letters { color: #6b7480; }
+[data-theme="dark"] .pword .chunk.lit, [data-theme="dark"] .pword .l.lit { color: #fff6cc; text-shadow: 0 0 .18em rgba(255, 196, 0, .5); }
