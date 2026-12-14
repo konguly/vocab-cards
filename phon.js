@@ -144,7 +144,7 @@
       try {
         const u = new SpeechSynthesisUtterance(text);
         const v = SP() ? SP().pick('en') : null;
-        u.lang = 'en-US'; if (v) u.voice = v;
+        u.lang = v ? v.lang : 'en-GB'; if (v) u.voice = v;
         u.rate = SP() ? SP().rate('en') : 0.85;
         u.onend = fin; u.onerror = fin;
         if (SP()) SP().lastAt = Date.now();

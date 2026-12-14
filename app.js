@@ -164,17 +164,33 @@ const Speech = {
     try { return JSON.parse(localStorage.getItem('voicePref') || '{}'); } catch (e) { return {}; }
   },
   setPref(p) { try { localStorage.setItem('voicePref', JSON.stringify({ ...this.pref(), ...p })); } catch (e) {} },
+  // 英文只列英國女聲（Jason 的要求）。iOS 的語音沒有性別欄位，所以用名字判斷；
+  // 越前面越優先：增強版／高品質 > Serena、Kate、Stephanie、Martha > Shelley、Flo、Sandy。
+  // 裝置上一個英國女聲都沒有時，改列所有英國英文語音，再沒有就列所有英文語音，選單不會空白。
+  UK_FEMALE: ['Serena', 'Kate', 'Stephanie', 'Martha', 'Shelley', 'Flo', 'Sandy', 'Fiona',
+    'Google UK English Female', 'Hazel', 'Susan', 'Libby', 'Sonia', 'Maisie', 'Mia', 'Bella', 'Abbi', 'Hollie', 'Olivia'],
+  ukRank(v) {
+    const i = this.UK_FEMALE.findIndex(n => new RegExp('\\b' + n + '\\b', 'i').test(v.name));
+    if (i < 0) return -1;
+    return (/premium|enhanced|增強|高品質|Natural|Neural/i.test(v.name) ? 0 : 100) + i;
+  },
   list(lang) {
-    const re = lang === 'en' ? /^en/i : /^(zh|cmn|yue)/i;
-    return this.voices.filter(v => re.test(v.lang));
+    if (lang !== 'en') return this.voices.filter(v => /^(zh|cmn|yue)/i.test(v.lang));
+    const gb = this.voices.filter(v => /^en[-_](GB|UK)/i.test(v.lang));
+    const fem = gb.filter(v => this.ukRank(v) >= 0).sort((a, b) => this.ukRank(a) - this.ukRank(b));
+    if (fem.length) return fem;
+    if (gb.length) return gb;
+    return this.voices.filter(v => /^en/i.test(v.lang));
   },
   pick(lang) {
     const v = this.voices, want = this.pref()[lang];
-    if (want) { const hit = v.find(x => x.voiceURI === want); if (hit) return hit; }
     if (lang === 'en') {
-      return v.find(x => /en[-_]US/i.test(x.lang) && /Samantha|Google US|Aria|Jenny|Natural/i.test(x.name))
-        || v.find(x => /en[-_]US/i.test(x.lang)) || v.find(x => /^en/i.test(x.lang));
+      // 只用選單裡有的聲音：舊設定（例如 Karen en-AU）不在清單內，就改用清單第一個（最自然的英國女聲）
+      const l = this.list('en');
+      if (want) { const hit = l.find(x => x.voiceURI === want); if (hit) return hit; }
+      return l[0] || null;
     }
+    if (want) { const hit = v.find(x => x.voiceURI === want); if (hit) return hit; }
     const tw = v.filter(x => /zh[-_](TW|Hant)/i.test(x.lang));
     return tw.find(x => /premium|enhanced|增強|高品質|Natural|Online/i.test(x.name)) || tw[0]
       || v.find(x => /zh[-_]HK/i.test(x.lang)) || v.find(x => /^zh/i.test(x.lang));
@@ -197,7 +213,7 @@ const Speech = {
       if (!text) continue;
       const u = new SpeechSynthesisUtterance(text);
       const v = this.pick(lang);
-      u.lang = lang === 'en' ? 'en-US' : 'zh-TW';
+      u.lang = v ? v.lang : (lang === 'en' ? 'en-GB' : 'zh-TW');
       if (v) u.voice = v;
       u.rate = this.rate(lang);
       speechSynthesis.speak(u);
@@ -1305,9 +1321,9 @@ function voiceSettings() {
   openModal(`<h3>🔊 語音設定（這台裝置）</h3>
     <label class="field"><span>中文語音</span><select id="vZh">${opts('zh')}</select></label>
     <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rZh">${rates('zh')}</select></label><button class="btn secondary" id="tZh">試聽</button></div>
-    <label class="field"><span>英文語音</span><select id="vEn">${opts('en')}</select></label>
+    <label class="field"><span>英文語音（英國女聲）</span><select id="vEn">${opts('en')}</select></label>
     <div class="row" style="margin:-6px 0 14px"><label class="grow small muted">語速 <select id="rEn">${rates('en')}</select></label><button class="btn secondary" id="tEn">試聽</button></div>
-    <p class="small muted">iPhone／iPad 想要更自然的聲音：到「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文」下載「增強版」或「高品質」語音（例如中文（台灣）的「美佳」），下載後重新開啟這個 App，就會出現在清單裡。Siri 的聲音無法給網頁使用。</p>
+    <p class="small muted">iPhone／iPad 想要更自然的聲音：到「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文」下載「增強版」或「高品質」語音（例如中文（台灣）的「美佳」），下載後重新開啟這個 App，就會出現在清單裡。英文想要更自然的英國女聲：同一個地方點「英文 → 英文（英國）」，下載 Serena 或 Kate 的「增強版」。Siri 的聲音無法給網頁使用。</p>
     <button class="btn block" id="vSave">儲存為預設</button>
     <button class="btn ghost block" id="vCancel" style="margin-top:6px">取消</button>`);
   const test = (lang) => {
