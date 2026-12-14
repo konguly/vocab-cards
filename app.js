@@ -181,7 +181,12 @@ const Speech = {
     return (us ? 0 : 1000) + (/premium|enhanced|增強|高品質|Natural|Neural/i.test(v.name) ? 0 : 100) + i;
   },
   list(lang) {
-    if (lang !== 'en') return this.voices.filter(v => /^(zh|cmn|yue)/i.test(v.lang));
+    if (lang !== 'en') {
+      const zh = this.voices.filter(v => /^(zh|cmn|yue)/i.test(v.lang));
+      // Jason 只要美佳（zh-TW）：裝置上有美佳就只列它，沒有才列所有中文語音
+      const mj = zh.filter(v => /zh[-_](TW|Hant)/i.test(v.lang) && /美佳|Meijia|Mei-Jia/i.test(v.name));
+      return mj.length ? mj : zh;
+    }
     const fem = this.voices.filter(v => this.femRank(v) >= 0).sort((a, b) => this.femRank(a) - this.femRank(b));
     // Jason 試聽後只要 Samantha（美國）：裝置上有 Samantha 就只列它，沒有（例如 Android、電腦）才列其他女聲
     const sam = fem.filter(v => /^en[-_]US/i.test(v.lang) && /\bSamantha\b/i.test(v.name));
@@ -199,7 +204,9 @@ const Speech = {
       if (want) { const hit = l.find(x => x.voiceURI === want); if (hit) return hit; }
       return l[0] || null;
     }
-    if (want) { const hit = v.find(x => x.voiceURI === want); if (hit) return hit; }
+    const zl = this.list('zh');
+    if (want) { const hit = zl.find(x => x.voiceURI === want); if (hit) return hit; }
+    if (zl.length && zl.length < v.filter(x => /^(zh|cmn|yue)/i.test(x.lang)).length) return zl[0];   // 美佳
     const tw = v.filter(x => /zh[-_](TW|Hant)/i.test(x.lang));
     return tw.find(x => /premium|enhanced|增強|高品質|Natural|Online/i.test(x.name)) || tw[0]
       || v.find(x => /zh[-_]HK/i.test(x.lang)) || v.find(x => /^zh/i.test(x.lang));
