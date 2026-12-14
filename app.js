@@ -817,11 +817,9 @@ function renderFront(again) {
 // 拆字資料和音素錄音來自自然發音查詢網站；查不到的字（縮寫等）維持原本的樣子
 function fillPhon(entry) {
   if (!window.Phon) return;
-  const put = () => {
+  Phon.find(entry.w).then(E => {
     const box = $('#phon');
-    if (!box || S.session?.cur?.entry !== entry || box.dataset.w === entry.w) return;
-    const E = Phon.entryFor(entry.w);
-    if (!E) return;
+    if (!E || !box || S.session?.cur?.entry !== entry || box.dataset.w === entry.w) return;
     box.dataset.w = entry.w;
     box.innerHTML = `<div class="pword" id="pword" role="button" aria-label="${esc(entry.w)}"></div>
       <button class="pbtn" id="pplay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>發音</button>`;
@@ -832,9 +830,7 @@ function fillPhon(entry) {
     Phon.show($('#pword'), E);
     $('#pword').onclick = e => { e.stopPropagation(); closePopup(); Speech.say([[entry.w, 'en']]); };
     E.btn.onclick = e => { e.stopPropagation(); closePopup(); Phon.play(E); };
-  };
-  if (Phon.entryFor(entry.w) || !Phon.ready) put();
-  else Phon.ready().then(put);
+  }).catch(e => console.error(e));
 }
 function answer(g) {
   const P = S.profile, ss = S.session;

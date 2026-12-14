@@ -220,7 +220,7 @@ button.word:active { background: var(--primary-soft); }
 .pword svg.arcs { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .pword svg.arcs path { fill: none; stroke: var(--pline); stroke-linecap: round; transition: stroke .12s; }
 .pword svg.arcs path.lit { stroke: var(--glow); filter: drop-shadow(0 0 5px var(--glow)); }
-.pbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 18px; border-radius: 99px; background: var(--primary); color: #fff; font-weight: 700; font-size: 16px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pbtn { margin-top: 6px; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 18px; border-radius: 99px; background: var(--primary); color: #fff; font-weight: 700; font-size: 16px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pbtn svg { width: 20px; height: 20px; fill: currentColor; }
 .pbtn:active { filter: brightness(.92); }
 .pbtn.on { background: #e0a400; color: #1f2a28; }

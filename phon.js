@@ -31,14 +31,33 @@
   }
   const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, '').replace(/[^a-z]/g, '');
   // 單字（或片語）→ 每個字的字母組合；有任何一個字查不到（例如縮寫 TV、Mr.）就不顯示
-  function entryFor(headword) {
-    if (!DICT || !headword) return null;
-    const parts = String(headword).trim().split(/[\s\-–]+/).filter(Boolean);
+  const partsOf = headword => {
+    const parts = String(headword || '').trim().split(/[\s\-–]+/).filter(Boolean);
     if (!parts.length || parts.length > 4) return null;
     if (parts.some(p => /\./.test(p) || /[A-Z].*[A-Z]/.test(p))) return null;   // 縮寫：p.m.、DNA
+    return parts.map(norm);
+  };
+  // 常用字以外的字（約 22 個片語裡的字，例如 conditioning）在依前兩個字母分開的小檔裡
+  const shards = new Map(), shardData = {};
+  function shard(w) {
+    const k = w.slice(0, 2);
+    if (!shards.has(k)) shards.set(k, fetch(`${BASE}data/w/${k}.json`, { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(d => (shardData[k] = d)));
+    return shards.get(k);
+  }
+  const lookup = w => (DICT && DICT[w]) || (shardData[w.slice(0, 2)] || {})[w];
+  async function find(headword) {
+    await ready();
+    const ws = partsOf(headword);
+    if (!DICT || !ws || ws.some(w => !w)) return null;
+    await Promise.all(ws.filter(w => !DICT[w]).map(shard));
+    return entryFor(headword);
+  }
+  function entryFor(headword) {
+    const ws = partsOf(headword);
+    if (!DICT || !ws) return null;
     const words = [];
-    for (const p of parts) {
-      const w = norm(p), d = w && DICT[w];
+    for (const w of ws) {
+      const d = w && lookup(w);
       if (!d || !d.s || !d.s.length) return null;
       words.push({ word: w, segs: d.s.map(([text, label, clips, split, start]) => ({ text, label, clips: clips || [], split, start })) });
     }
@@ -270,5 +289,5 @@
   let curView = null;
   function show(box, E) { stop(); render(box, E); curView = E; preload(E); requestAnimationFrame(() => layout(E)); }
 
-  window.Phon = { ready, entryFor, show, play, stop, layout };
+  window.Phon = { ready, find, entryFor, show, play, stop, layout };
 })();

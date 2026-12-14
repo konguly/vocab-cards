@@ -38,9 +38,8 @@ function toast(m) { document.getElementById('log').textContent += m + '\n'; }
 const $ = s => document.querySelector(s);
 let t0 = 0;
 async function show() {
-  await Phon.ready();
   const w = $('#w').value, box = $('#phon');
-  const E = Phon.entryFor(w);
+  const E = await Phon.find(w);
   if (!E) { box.classList.add('hidden'); toast('查不到：' + w); return; }
   box.innerHTML = '<div class="pword" id="pword"></div><button class="pbtn" id="pplay">🔊 發音</button>';
   box.classList.remove('hidden');
