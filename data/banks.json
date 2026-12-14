@@ -2,28 +2,28 @@
  {
   "id": "a1",
   "name": "入門 A1",
-  "desc": "國小中高年級．最基礎常用字（CEFR-J A1）",
+  "desc": "國小中高年級 · CEFR-J A1",
   "count": 1060,
   "file": "data/a1/index.json"
  },
  {
   "id": "a2b1",
-  "name": "國小高年級–國二 A2–B1",
-  "desc": "CEFR-J A2–B1 字表",
+  "name": "基礎 A2–B1",
+  "desc": "國小高年級到國二 · CEFR-J A2–B1",
   "count": 3382,
   "file": "data/a2b1/index.json"
  },
  {
   "id": "b1b2",
-  "name": "國二以上 B1–B2",
-  "desc": "CEFR-J B1–B2 字表",
+  "name": "進階 B1–B2",
+  "desc": "國二以上 · CEFR-J B1–B2",
   "count": 4557,
   "file": "data/b1b2/index.json"
  },
  {
   "id": "adv",
-  "name": "高中以上：大考 L4–6 ＋ AWL",
-  "desc": "大考中心高中英文參考詞彙表 Level 4–6 與學術字彙 AWL 570 字族",
+  "name": "高階 大考 L4–6＋AWL",
+  "desc": "高中以上 · 大考 Level 4–6＋學術字彙 AWL",
   "count": 3286,
   "file": "data/adv/index.json"
  }
