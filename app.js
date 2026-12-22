@@ -1113,7 +1113,8 @@ function finishSession(manual) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' && S.profile) { S.profile.saveSess(); S.profile.saveLog(); }
-  if (document.visibilityState !== 'visible' && Cloud.user) Cloud.push().catch(() => {});
+  // v64：離開 App 時先下載合併再上傳（以前只上傳，會把另一台裝置剛傳的進度整桶蓋掉）
+  if (document.visibilityState !== 'visible' && Cloud.user) Cloud.sync(true, S.profile && S.session ? S.profile.acc.id : undefined).catch(() => {});
 });
 
 /* ================= views: progress ================= */
@@ -1424,7 +1425,8 @@ const Cloud = {
   },
   async signOut() {
     if (!this.mods) return;
-    await this.push().catch(() => {});
+    while (this.busy) await sleep(200);
+    await this.sync(true).catch(() => {});
     await this.mods.au.signOut(this.auth);
     this.user = null;
     this.setWanted(false);
@@ -1432,21 +1434,23 @@ const Cloud = {
   },
   hashes() { try { return JSON.parse(localStorage.getItem('cloudHash') || '{}'); } catch (e) { return {}; } },
   saveHashes(h) { try { localStorage.setItem('cloudHash', JSON.stringify(h)); } catch (e) {} },
-  // 學習中只上傳變更（延遲合併），回到首頁或結束時完整同步
+  // 學習中有變更：60 秒後同步一次。v64：一律先下載合併再上傳，不再只上傳（只上傳會蓋掉另一台裝置剛傳的進度）
   dirty() {
     if (!this.user) return;
     clearTimeout(this.pushTimer);
-    this.pushTimer = setTimeout(() => this.push().catch(() => {}), 60 * 1000);
+    this.pushTimer = setTimeout(() => { if (this.busy) return this.dirty(); this.sync(true, S.profile && S.session ? S.profile.acc.id : undefined).catch(() => {}); }, 60 * 1000);
   },
-  async sync(force) {
+  // only：只同步這個帳號的進度（學習中每分鐘那次用，少讀一點雲端資料）
+  async sync(force, only) {
     if (!this.user || this.busy) return false;
     if (!force && Date.now() - this.lastSync < 30 * 1000) return false;
     this.busy = true; this.err = ''; refreshCloudUI();
     let changed = false;
     try {
-      changed = await this.pull();
-      await this.push(true);
-      this.lastSync = Date.now();
+      if (!this.mods) await this.load();
+      changed = await this.pull(only);
+      await this.push(true, only);
+      if (!only) this.lastSync = Date.now();
     } catch (e) {
       console.error(e);
       this.err = /permission/i.test(e.code || e.message) ? '沒有權限' : '同步失敗，請檢查網路';
@@ -1454,48 +1458,72 @@ const Cloud = {
     this.busy = false; refreshCloudUI();
     return changed;
   },
-  async pull() {
+  // v64：下載雲端並合併。
+  // - 先把雲端資料全部抓完，再「一次」合併進本機：正在學的帳號直接合併進記憶體裡的進度（S.profile），
+  //   不再用舊的讀取結果整個蓋回去（以前同步途中作答的卡片會被蓋回沒答過）。
+  // - 記下雲端每一份目前的內容（cloudHash），上傳時只要本機和雲端不同就會上傳，
+  //   不會因為「跟上次上傳的一樣」就跳過，雲端缺的進度一定會補回去。
+  async pull(only) {
     const { fs } = this.mods, db = this.db, uid = this.user.uid;
     let changed = false;
+    const H = this.hashes();
     const tomb = await DB.get('tombstones', {});
     const snap = await fs.getDocs(fs.collection(db, 'users', uid, 'profiles'));
     for (const d of snap.docs) {
       const id = d.id, r = d.data();
+      if (only && id !== only) continue;
       const local = Store.acc(id);
       if (r.deleted) {
+        H[`m:${id}`] = hashStr('deleted' + (r.updated || 0));
         if (local && (local.updated || 0) <= (r.updated || 0)) { await deleteLocalAccount(id); changed = true; }
         tomb[id] = Math.max(tomb[id] || 0, r.updated || 0);
         continue;
       }
       if (tomb[id] && tomb[id] >= (r.updated || 0)) continue; // 這台裝置刪掉了：之後會上傳刪除
+      H[`m:${id}`] = hashStr((r.meta || '') + (r.log || '') + (r.sess || ''));
       const meta = JSON.parse(r.meta || '{}');
       if (!local) { Store.accounts.push(meta); changed = true; }
       else if ((meta.updated || 0) > (local.updated || 0)) { Object.assign(local, meta); changed = true; }
-      const prog = await DB.get('prog:' + id, {});
+      // 先把這個帳號在雲端的進度全部抓下來（這段要等網路）
       const ps = await fs.getDocs(fs.collection(db, 'users', uid, 'profiles', id, 'prog'));
+      const remote = [], seen = new Set();
       for (const b of ps.docs) {
-        const rp = JSON.parse(b.data().j || '{}');
+        const j = b.data().j || '{}';
+        H[`p:${id}:${b.id}`] = hashStr(j); seen.add(b.id);
+        remote.push(JSON.parse(j));
+      }
+      // 雲端沒有的桶：清掉記錄，下次一定上傳
+      for (const k of Object.keys(H)) if (k.startsWith(`p:${id}:`) && !seen.has(k.slice(id.length + 3))) delete H[k];
+      const rl = JSON.parse(r.log || '{}'), rs = JSON.parse(r.sess || '{}');
+      // 合併：正在學的帳號用記憶體裡的進度（含剛剛的作答），其他帳號讀資料庫
+      const live = S.profile && S.profile.acc.id === id ? S.profile : null;
+      const prog = live ? live.prog : await DB.get('prog:' + id, {});
+      const log = live ? live.log : await DB.get('log:' + id, {});
+      const sess = live ? live.sess : await DB.get('sess:' + id, {});
+      for (const rp of remote) {
         for (const [w, p] of Object.entries(rp)) {
           if (!prog[w] || (p.t || 0) > (prog[w].t || 0)) { prog[w] = p; changed = true; }
         }
       }
-      const log = await DB.get('log:' + id, {}), rl = JSON.parse(r.log || '{}');
       for (const [k, v] of Object.entries(rl)) {
         const l = log[k] || (log[k] = {});
         for (const [f, n] of Object.entries(v)) if (Number.isFinite(n) && (!Number.isFinite(l[f]) || n > l[f])) { l[f] = n; changed = true; }
       }
-      const sess = await DB.get('sess:' + id, {}), rs = JSON.parse(r.sess || '{}');
       for (const [k, n] of Object.entries(rs)) if ((n || 0) > (sess[k] || 0)) { sess[k] = n; changed = true; }
       fixLog(log);
       await DB.set('prog:' + id, prog); await DB.set('log:' + id, log); await DB.set('sess:' + id, sess);
     }
+    this.saveHashes(H);
     await DB.set('tombstones', tomb);
     await Store.saveAccounts();
+    if (only) { if (S.profile) { const a = Store.acc(S.profile.acc.id); if (a) S.profile.acc = a; } return changed; }
     // 自訂單字庫
     const bs = await fs.getDocs(fs.collection(db, 'users', uid, 'banks'));
     const btomb = await DB.get('bankTombstones', {});
+    const H2 = this.hashes();
     for (const d of bs.docs) {
       const r = d.data();
+      H2[`b:${d.id}`] = hashStr(r.deleted ? 'deleted' + (r.updated || 0) : (r.name || '') + (r.words || '[]'));
       if (r.deleted) { // 其他裝置刪除了這個單字庫
         if (Banks.customIndex.find(b => b.id === d.id)) {
           Banks.customIndex = Banks.customIndex.filter(b => b.id !== d.id);
@@ -1509,11 +1537,13 @@ const Cloud = {
       Banks.customIndex.push({ id: d.id, name: r.name, desc: '自訂匯入', count: words.length, created: r.created || Date.now() });
       changed = true;
     }
+    this.saveHashes(H2);
     await DB.set('custombanks', Banks.customIndex);
-    if (S.profile) { const a = Store.acc(S.profile.acc.id); if (a) { S.profile.acc = a; await S.profile.load(); } }
+    // v64：不再重新載入整個帳號（會把同步途中的作答蓋掉）；進度已經直接合併進記憶體
+    if (S.profile) { const a = Store.acc(S.profile.acc.id); if (a) S.profile.acc = a; }
     return changed;
   },
-  async push(fromSync) {
+  async push(fromSync, only) {
     if (!this.user) return;
     if (!this.mods) await this.load();
     const { fs } = this.mods, db = this.db, uid = this.user.uid;
@@ -1526,7 +1556,9 @@ const Cloud = {
     };
     for (const a of Store.accounts) {
       const id = a.id;
-      const prog = await DB.get('prog:' + id, {}), log = await DB.get('log:' + id, {}), sess = await DB.get('sess:' + id, {});
+      if (only && id !== only) continue;
+      const live = S.profile && S.profile.acc.id === id ? S.profile : null;   // v64：正在學的帳號用記憶體裡最新的進度
+      const prog = live ? live.prog : await DB.get('prog:' + id, {}), log = live ? live.log : await DB.get('log:' + id, {}), sess = live ? live.sess : await DB.get('sess:' + id, {});
       const buckets = {};
       for (const [w, p] of Object.entries(prog)) (buckets[bucketOf(w)] ||= {})[w] = p;
       for (const [b, m] of Object.entries(buckets)) {
@@ -1536,6 +1568,7 @@ const Cloud = {
       const meta = JSON.stringify(a), lj = JSON.stringify(log), sj = JSON.stringify(sess);
       await put(`m:${id}`, fs.doc(db, 'users', uid, 'profiles', id), { meta, log: lj, sess: sj, updated: a.updated || 0 }, meta + lj + sj);
     }
+    if (only) return;
     const tomb = await DB.get('tombstones', {});
     for (const [id, t] of Object.entries(tomb)) {
       await put(`m:${id}`, fs.doc(db, 'users', uid, 'profiles', id), { deleted: true, updated: t }, 'deleted' + t);
